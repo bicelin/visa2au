@@ -438,10 +438,58 @@
     return p;
   }
 
+  var flushTimer = null;
+
+  /* A context may be born suspended (iOS, autoplay policy, a synthetic click).
+     Any later tap is a real gesture, so use it to resume and drain the buffer. */
+  document.addEventListener('pointerdown', function () {
+    if (!active || !ctx) return;
+    try { if (ctx.state === 'suspended') ctx.resume(); } catch (e) {}
+    pump(false);
+  }, true);
+
   function ensureOut() {
     if (!outCtx) outCtx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     if (outCtx.state === 'suspended') outCtx.resume();
     return outCtx;
+  }
+
+  /* 250 ms of jitter buffer before the first sample is scheduled. Without it
+     the opening second of the assistant's greeting is clipped: the first
+     AudioBufferSourceNode starts against a context that is still warming up
+     (and on iOS the output device takes a moment), so the head of the turn is
+     simply lost while the transcript looks complete. */
+  var READY_SECS = 0.25;
+  var pending = [], pendingSecs = 0;
+
+  function pump(flush) {
+    var c = ensureOut();
+    if (c.state !== 'running') { try { c.resume(); } catch (e) {} return; }
+    if (!flush && pendingSecs < READY_SECS) return;
+    while (pending.length) {
+      var f = pending.shift();
+      pendingSecs -= f.length / OUT_RATE;
+      var buf = c.createBuffer(1, f.length, OUT_RATE);
+      buf.getChannelData(0).set(f);
+      var now = c.currentTime;
+      if (nextPlayTime < now + 0.05) nextPlayTime = now + 0.05;
+      var node = c.createBufferSource();
+      node.buffer = buf;
+      node.connect(c.destination);
+      node.start(nextPlayTime);
+      nextPlayTime += buf.duration;
+      playing.push(node);
+      (function (n) {
+        n.onended = function () {
+          playing = playing.filter(function (x) { return x !== n; });
+          if (playing.length === 0 && pending.length === 0) {
+            speechEndAt = Date.now();
+            orbState(active ? 'is-listening' : '');
+          }
+        };
+      })(node);
+    }
+    orbState('is-speaking');
   }
 
   function playPcm(b64data) {
@@ -450,25 +498,17 @@
     var pcm = new Int16Array(bytes.buffer);
     var f = new Float32Array(pcm.length);
     for (i = 0; i < pcm.length; i++) f[i] = pcm[i] / 0x8000;
-    var ctx = ensureOut();
-    if (ctx.state === 'suspended') ctx.resume();
-    var buf = ctx.createBuffer(1, f.length, OUT_RATE);
-    buf.getChannelData(0).set(f);
-    var now = ctx.currentTime;
-    if (nextPlayTime < now + 0.02) nextPlayTime = now + 0.02;
-    var node = ctx.createBufferSource();
-    node.buffer = buf; node.connect(ctx.destination);
-    node.start(nextPlayTime);
-    nextPlayTime += buf.duration;
-    playing.push(node);
-    orbState('is-speaking');
-    node.onended = function () {
-      playing = playing.filter(function (x) { return x !== node; });
-      if (playing.length === 0) { speechEndAt = Date.now(); orbState(active ? 'is-listening' : ''); }
-    };
+    pending.push(f);
+    pendingSecs += f.length / OUT_RATE;
+    pump(false);
+    // Short turns never reach READY_SECS: flush whatever is left shortly after.
+    if (flushTimer) clearTimeout(flushTimer);
+    flushTimer = setTimeout(function () { pump(true); }, 200);
   }
 
   function clearPlayback() {
+    pending = []; pendingSecs = 0;
+    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
     playing.forEach(function (n) { try { n.stop(); } catch (e) {} });
     playing = []; nextPlayTime = 0; speechEndAt = Date.now();
     orbState(active ? 'is-listening' : '');
@@ -569,6 +609,13 @@
             orbState('is-listening');
             say(T().connected);
             startTicker();
+            // One self-heal: some browsers hand back a stream whose track is
+            // "live" but never delivers a buffer (a stale device after a
+            // permission change). If no frame arrives in 3 s, wire it again.
+            setTimeout(function () {
+              if (!active || stats.micFrames > 0 || !mediaStream) return;
+              startMic(Promise.resolve(mediaStream)).catch(function () {});
+            }, 3000);
             startMic(micPending).catch(function (err) {
               // Surface WHY it failed and keep the panel retryable — a swallowed
               // error leaves the widget dead with a normal-looking "Call ended".
@@ -595,8 +642,11 @@
             break;
           case 'assistant_finished_speaking':
             if (turn.trim()) say('🗣 ' + turn.trim().slice(0, 140), true);
-            speechEndAt = Date.now();
-            orbState(active ? 'is-listening' : '');
+            pump(true);
+            if (playing.length === 0) {
+              speechEndAt = Date.now();
+              orbState(active ? 'is-listening' : '');
+            }
             break;
           case 'user_started_speaking':
             clearPlayback();          // real barge-in
