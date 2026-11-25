@@ -18,6 +18,7 @@
 
 interface Env {
   VOICE_PROVIDER?: string;
+  CF_PAGES_COMMIT_SHA?: string;
   VOICE_ASSISTANT_ENABLED?: string;
   PHONIC_AGENT?: string;
   ELEVENLABS_AGENT_EN?: string;

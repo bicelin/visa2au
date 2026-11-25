@@ -31,6 +31,7 @@ interface Env {
   PHONIC_BASE_URL?: string;
   TURNSTILE_SECRET?: string;
   VOICE_ASSISTANT_ENABLED?: string;
+  TURNSTILE_OPTIONAL?: string;
 }
 
 const WINDOW_MS = 10 * 60 * 1000;
