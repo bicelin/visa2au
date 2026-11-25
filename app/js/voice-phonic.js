@@ -256,8 +256,14 @@
   }
 
   async function getToken(l) {
-    var cf = await turnstileToken();
-    var r = await fetch(TOKEN_ENDPOINT + '?lang=' + encodeURIComponent(l) + '&cf_token=' + encodeURIComponent(cf));
+    // A Turnstile widget that cannot render on this hostname (its domain list
+    // does not include it) must not strand the caller: fall back to a mint with
+    // no token and let the server decide. The server only accepts a tokenless
+    // mint while TURNSTILE_OPTIONAL=true, so this cannot bypass a live gate.
+    var cf = "";
+    try { cf = await turnstileToken(); } catch (e) { cf = ""; }
+    var r = await fetch(TOKEN_ENDPOINT + '?lang=' + encodeURIComponent(l) +
+      (cf ? '&cf_token=' + encodeURIComponent(cf) : ''));
     if (!r.ok) throw new Error('auth');
     var d = await r.json();
     if (!d.token) throw new Error('auth');
