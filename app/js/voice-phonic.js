@@ -41,7 +41,10 @@
   var OUT_RATE = 24000;   // output_format pcm_24000
   var FRAME = 320;        // 20 ms at 16 kHz — under the 40 ms server cap
   var ws = null, active = false, connecting = false, stopping = false, muted = false;
-  var micCtx = null, micNode = null, mediaStream = null;
+  // ONE AudioContext, created synchronously inside the click gesture: iOS
+  // Safari will not start a context created after an await, so a mic or a
+  // player built in a later tick stays suspended (silent call, no error).
+  var ctx = null, micNode = null, mediaStream = null;
   var outCtx = null, nextPlayTime = 0, playing = [], speechEndAt = 0;
   var ticker = null, queue = [], ready = false, turn = '';
   var els = {}, CALL_LANG = 'en';
@@ -383,15 +386,15 @@
   async function startMic() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
       throw new Error('insecure');
-    micCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!ctx) throw new Error('no audio context');
     mediaStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     });
-    var src = micCtx.createMediaStreamSource(mediaStream);
-    var sp = micCtx.createScriptProcessor(1024, 1, 1);
+    var src = ctx.createMediaStreamSource(mediaStream);
+    var sp = ctx.createScriptProcessor(1024, 1, 1);
     sp.onaudioprocess = function (e) {
       if (!active) return;
-      var f = downsample(e.inputBuffer.getChannelData(0), micCtx.sampleRate, IN_RATE);
+      var f = downsample(e.inputBuffer.getChannelData(0), ctx.sampleRate, IN_RATE);
       for (var i = 0; i < f.length; i++) {
         var s = Math.max(-1, Math.min(1, f[i]));
         queue.push(s < 0 ? s * 0x8000 : s * 0x7fff);
@@ -399,14 +402,15 @@
       // Never let a stalled consumer grow the buffer without bound.
       if (queue.length > IN_RATE * 2) queue.splice(0, queue.length - IN_RATE);
     };
-    var sink = micCtx.createGain(); sink.gain.value = 0; sink.connect(micCtx.destination);
+    var sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
     src.connect(sp); sp.connect(sink);
     micNode = sp;
   }
 
   /* ---------------- audio out ---------------- */
   function ensureOut() {
-    if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!outCtx) outCtx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (outCtx.state === 'suspended') outCtx.resume();
     return outCtx;
   }
 
@@ -476,6 +480,22 @@
   async function start() {
     if (active || connecting) return;
     connecting = true;
+    // Unlock audio inside the click gesture, before any await. iOS ties
+    // AudioContext creation and resume() to a user gesture; a context made
+    // after an await is born suspended and the call is silent both ways.
+    if (!ctx) {
+      try { ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+      catch (e) { ctx = null; }
+    }
+    if (ctx) {
+      try { if (ctx.state === 'suspended') ctx.resume(); } catch (e) {}
+      try {
+        var unlock = ctx.createBufferSource();
+        unlock.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        unlock.connect(ctx.destination);
+        unlock.start(0);
+      } catch (e) {}
+    }
     CALL_LANG = lang();          // before ui(), so the panel is localized on first paint
     ui();
     if (els.retry) els.retry.hidden = true;
@@ -578,9 +598,12 @@
         if (stopping) { stopping = false; return; }
         var code = e && e.code;
         // 4500 = no input for too long, 4505 = max conversation duration.
+        // Show the close code: a mobile "Connection problem" report is only
+        // actionable when the code is visible (1006 = network, 4506 = silence,
+        // 4429 = rate limit, 4010 = concurrency).
         var msg = code === 4505 ? T().ended : code === 4500 ? T().ended : T().netErr + ' (ws ' + code + ')';
         say(msg, true);
-        stop(code === 4505 || code === 4500 ? T().ended : T().netErr);
+        stop(code === 4505 || code === 4500 ? T().ended : T().netErr + ' (ws ' + code + ')');
       };
       ws.onerror = function () { if (!stopping) say(T().netErr, true); };
     } catch (e) {
@@ -597,8 +620,9 @@
     queue = [];
     try { if (micNode) micNode.disconnect(); } catch (e) {}
     try { if (mediaStream) mediaStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-    try { if (micCtx) micCtx.close(); } catch (e) {}
-    micCtx = micNode = mediaStream = null;
+    try { if (ctx) ctx.close(); } catch (e) {}
+    ctx = micNode = mediaStream = null;
+    outCtx = null;
     clearPlayback();
     try { if (ws) { ws.onclose = null; ws.close(1000); } } catch (e) {}
     ws = null;
