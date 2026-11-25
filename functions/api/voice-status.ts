@@ -1,7 +1,8 @@
 // GET /api/voice-status — provider-neutral voice lane config for the website.
 //
 // ONE server-side flag decides which vendor the site talks to:
-//     VOICE_PROVIDER = el-v4 | cartesia | livekit | pipecat-v4   (default: el-v4)
+//     VOICE_PROVIDER = phonic | el-v4 | cartesia | livekit | pipecat-v4
+//     (default: phonic — the speech-to-speech lane, 2026-11-25)
 // and VOICE_ASSISTANT_ENABLED=false is the kill switch (hides the section and
 // never loads a widget).
 //
@@ -11,12 +12,14 @@
 // #v2au-voice-panel. See voice/lanes.json.
 //
 // Env: VOICE_PROVIDER, VOICE_ASSISTANT_ENABLED,
+//      PHONIC_AGENT (one agent serves en/ru/fr via Phonic multilingual mode),
 //      ELEVENLABS_AGENT_EN/_RU/_FR, CARTESIA_AGENT_EN/_RU/_FR
 // Cached 60s at the edge.
 
 interface Env {
   VOICE_PROVIDER?: string;
   VOICE_ASSISTANT_ENABLED?: string;
+  PHONIC_AGENT?: string;
   ELEVENLABS_AGENT_EN?: string;
   ELEVENLABS_AGENT_RU?: string;
   ELEVENLABS_AGENT_FR?: string;
@@ -31,6 +34,17 @@ const LANES: Record<
   string,
   { adapter: string; token: string; label: string; env: (env: Env) => Record<string, string | undefined> }
 > = {
+  phonic: {
+    adapter: "/js/voice-phonic.js",
+    token: "/api/voice-phonic-token",
+    label: "Phonic speech-to-speech (Phonic-1)",
+    // one agent is multilingual (languages: en, ru, fr; multilingual_mode auto),
+    // so the same agent name serves every locale.
+    env: (env) => {
+      const a = env.PHONIC_AGENT || "starter-agent";
+      return { en: a, ru: a, fr: a };
+    },
+  },
   "el-v4": {
     adapter: "/js/voice-el.js",
     token: "/api/voice-el-token",
@@ -61,8 +75,8 @@ const LANES: Record<
 
 export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
   const enabled = env.VOICE_ASSISTANT_ENABLED !== "false";
-  const wanted = (env.VOICE_PROVIDER || "el-v4").trim();
-  const lane = LANES[wanted] || LANES["el-v4"];
+  const wanted = (env.VOICE_PROVIDER || "phonic").trim();
+  const lane = LANES[wanted] || LANES.phonic;
 
   const agents: Record<string, string> = {};
   for (const [lang, id] of Object.entries(lane.env(env))) {
@@ -74,7 +88,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
   const configured = Object.keys(agents).length > 0;
   const body = {
     enabled: enabled && configured,
-    provider: wanted in LANES ? wanted : "el-v4",
+    provider: wanted in LANES ? wanted : "phonic",
     label: lane.label,
     adapter: lane.adapter,
     tokenEndpoint: lane.token,

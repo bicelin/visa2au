@@ -180,7 +180,10 @@ def main() -> None:
         # 2b) 404 page: an error page must not be canonicalised or indexed
         if rel.endswith("404.html"):
             html = re.sub(r'<link rel="canonical"[^>]*>', '', html)
-            html = re.sub(r'<meta property="og:url" content="[^"]*"',
+            # Consume the closing `>` (and any `>` a previous run appended):
+            # a pattern that stops at the quote leaves the tag end behind, so
+            # every run appended one more — the file reached `>>>>>>>>>`.
+            html = re.sub(r'<meta property="og:url" content="[^"]*"\s*/?>[>]*',
                           f'<meta property="og:url" content="{BASE}/">', html, count=1)
             if 'name="robots"' in html:
                 html = re.sub(r'<meta name="robots"[^>]*>',
@@ -352,6 +355,49 @@ def main() -> None:
             html = html.replace(
                 "s.src = '/js/voice.js';",
                 "s.src = (window.__v2auVoiceAdapter || '/js/voice.js');")
+
+        # 8d) FAB vs FOOTER: #voice-fab is fixed bottom-left, so once a page is
+        #     scrolled to the end it sits on top of the footer's links and
+        #     contact block. Hide it while a footer is on screen instead of
+        #     moving it out of the thumb zone. Idempotent: keyed on the script id;
+        #     self-healing: re-applied by CI, so a rebuild cannot drop it.
+        FAB_FOOT = ('<script id="v2au-voice-fab-foot">(function(){'
+                    'var f=document.getElementById("voice-fab");'
+                    'var ft=document.querySelector("footer");'
+                    'if(!f||!ft||!window.IntersectionObserver)return;'
+                    'f.style.transition="opacity .2s ease";'
+                    'new IntersectionObserver(function(es){'
+                    'var v=es[es.length-1],hide=!!v.isIntersecting;'
+                    'f.style.opacity=hide?"0":"1";'
+                    'f.style.pointerEvents=hide?"none":"";'
+                    'f.setAttribute("aria-hidden",hide?"true":"false");'
+                    'f.tabIndex=hide?-1:0;'
+                    '},{threshold:0.01}).observe(ft);})();</script>')
+        if "v2au-voice-fab-foot" not in html and 'id="voice-fab"' in html:
+            html = html.replace("</body>", FAB_FOOT + "</body>", 1)
+
+        # 8e) CRAWL PATH for /voice-assistant: the page explains the assistant,
+        #     but nothing links to it (the FAB and the panel are JS), so a crawler
+        #     sees it as an orphan. Add ONE footer link per language; the label
+        #     and href follow the page's own locale directory. Idempotent: keyed
+        #     on the link id; skipped when the footer already links the page.
+        if 'id="v2au-voice-footer"' not in html:
+            fi = html.find("<footer")
+            fj = html.find("</footer>", fi)
+            if fi != -1 and fj != -1:
+                seg = html[fi:fj]
+                nav = seg.find("<nav")
+                close = seg.find("</ul>", nav) if nav != -1 else -1
+                if close != -1 and "voice-assistant" not in seg:
+                    lang = "ru" if rel.startswith("ru/") else "fr" if rel.startswith("fr/") else "en"
+                    label = {"en": "Voice assistant",
+                             "ru": "Голосовой помощник",
+                             "fr": "Assistant vocal"}[lang]
+                    li = ('<li id="v2au-voice-footer"><a class="transition hover:text-gold-400" '
+                          'href="/%svoice-assistant">%s</a></li>'
+                          % ("ru/" if lang == "ru" else "fr/" if lang == "fr" else "", label))
+                    seg = seg[:close] + li + seg[close:]
+                    html = html[:fi] + seg + html[fj:]
 
         # 9) analytics: injected client-side analytics is GONE by design.
         #    GA4 is served by Cloudflare Zaraz at the edge; Yandex.Metrika was
