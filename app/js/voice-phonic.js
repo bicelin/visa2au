@@ -53,6 +53,10 @@
   var ticker = null, queue = [], ready = false, turn = '';
   var els = {}, CALL_LANG = 'en';
   var AGENT = null, PROJECT = 'main', TOKEN_ENDPOINT = '/api/voice-phonic-token';
+  // Shown in the panel header: a screenshot then identifies which build a
+  // report came from, instead of guessing against the asset cache.
+  var BUILD = 'v7';
+  var connRetries = 0;
 
   /* UI strings follow the PAGE language, so a Russian or French visitor sees a
      localized panel even though one adapter file serves every locale. */
@@ -157,7 +161,8 @@
     p.setAttribute('role', 'dialog');
     p.setAttribute('aria-label', t.title);
     p.innerHTML =
-      '<div id="v2au-voice-head"><strong style="font-size:13px;font-weight:600">' + t.title + '</strong>' +
+      '<div id="v2au-voice-head"><strong style="font-size:13px;font-weight:600">' + t.title +
+      ' <span id="v2au-voice-build" style="font-size:10px;opacity:.45;font-weight:400">' + BUILD + '</span></strong>' +
       '<button id="v2au-voice-close" aria-label="' + t.close + '" style="background:none;border:none;font-size:16px;cursor:pointer;color:inherit;opacity:.7">✕</button></div>' +
       '<div id="v2au-voice-orb" role="img" aria-label="' + t.assistant + '"></div>' +
       '<p id="v2au-voice-msg">' + t.connecting + '</p>' +
@@ -621,7 +626,7 @@
         try { ev = JSON.parse(m.data); } catch (e) { return; }
         switch (ev.type) {
           case 'ready_to_start_conversation':
-            connecting = false; active = true; ready = true;
+            connecting = false; active = true; ready = true; connRetries = 0;
             orbState('is-listening');
             say(T().connected);
             startTicker();
@@ -705,7 +710,22 @@
         say(msg, true);
         stop(code === 4505 || code === 4500 ? T().ended : T().netErr + ' (ws ' + code + ')');
       };
-      ws.onerror = function () { if (!stopping) say(T().netErr, true); };
+      // A mobile handshake can fail transiently (radio wake-up, DNS, a proxy
+      // mid-handshake). Retry twice with backoff before telling the caller.
+      ws.onerror = function () {
+        if (stopping) return;
+        var st = ws ? ws.readyState : -1;
+        if (!active && !ready && connRetries < 2) {
+          connRetries += 1;
+          say(T().connecting + ' (' + BUILD + ' retry ' + connRetries + ')', true);
+          try { if (ws) { ws.onclose = null; ws.close(); } } catch (e) {}
+          ws = null;
+          connecting = false;
+          setTimeout(function () { if (!active) start(); }, 800 * connRetries);
+          return;
+        }
+        say(T().netErr + ' (ws error, state ' + st + ', ' + BUILD + ')', true);
+      };
     } catch (e) {
       connecting = false;
       stop(T().fail);

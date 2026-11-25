@@ -49,6 +49,11 @@
   Content-Type: application/json
   Cache-Control: public, max-age=300, must-revalidate
 
+# Voice adapters — must revalidate: a 5-minute stale copy hides a fix and makes
+# a live bug report impossible to reproduce.
+/js/voice-*.js
+  Cache-Control: public, max-age=0, must-revalidate
+
 # Hashed Astro assets — immutable long cache
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
