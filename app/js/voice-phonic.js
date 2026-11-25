@@ -361,17 +361,12 @@
 
   var SILENT = b64(new Int16Array(FRAME).buffer);
 
+  // Only a mute silences the input. Phonic does its own turn detection and
+  // interruption, and the browser's echoCancellation is the right tool for
+  // self-hearing; gating here silenced callers for entire calls whenever a
+  // playback node's `ended` was late.
   function gated() {
-    if (muted) return true;
-    // Safety net: if a playback node's `ended` never fires (iOS does this when
-    // the tab is backgrounded), `playing` would stay non-empty and the gate
-    // would silence the caller for the whole call — output fine, mic "dead".
-    // Once the queued audio timeline is in the past, we are not speaking.
-    if (playing.length && outCtx && outCtx.currentTime > nextPlayTime + 0.4) {
-      playing = [];
-      speechEndAt = Date.now();
-    }
-    return playing.length > 0 || Date.now() - speechEndAt < 350;
+    return muted;
   }
 
   /* One 20 ms frame every 20 ms, always. Real audio when the gate is open,
@@ -397,27 +392,48 @@
     }, 20);
   }
 
+  function pushPcm(f, rate) {
+    if (!active || !f || !f.length) return;
+    stats.micFrames += 1;
+    var d = downsample(f, rate, IN_RATE);
+    for (var i = 0; i < d.length; i++) {
+      var s = Math.max(-1, Math.min(1, d[i]));
+      queue.push(s < 0 ? s * 0x8000 : s * 0x7fff);
+    }
+    // Never let a stalled consumer grow the buffer without bound.
+    if (queue.length > IN_RATE * 2) queue.splice(0, queue.length - IN_RATE);
+  }
+
+  var micNodes = [];
   async function startMic(pending) {
     if (!ctx) throw new Error('no audio context');
     mediaStream = pending ? await pending : await askMic();
     if (!mediaStream) throw new Error(micDenied || 'mic');
     if (mediaStream.getAudioTracks().length === 0) throw new Error('NotFoundError');
     var src = ctx.createMediaStreamSource(mediaStream);
-    var sp = ctx.createScriptProcessor(1024, 1, 1);
-    sp.onaudioprocess = function (e) {
-      if (!active) return;
-      var f = downsample(e.inputBuffer.getChannelData(0), ctx.sampleRate, IN_RATE);
-      if (f.length) stats.micFrames += 1;
-      for (var i = 0; i < f.length; i++) {
-        var s = Math.max(-1, Math.min(1, f[i]));
-        queue.push(s < 0 ? s * 0x8000 : s * 0x7fff);
-      }
-      // Never let a stalled consumer grow the buffer without bound.
-      if (queue.length > IN_RATE * 2) queue.splice(0, queue.length - IN_RATE);
-    };
-    var sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
-    src.connect(sp); sp.connect(sink);
-    micNode = sp;
+    var node = null;
+    if (ctx.audioWorklet && ctx.audioWorklet.addModule) {
+      try {
+        await ctx.audioWorklet.addModule('/js/voice-mic-worklet.js?v=1');
+        node = new AudioWorkletNode(ctx, 'v2au-mic', {
+          numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit'
+        });
+        node.port.onmessage = function (e) { pushPcm(e.data, ctx.sampleRate); };
+      } catch (e) { node = null; }
+    }
+    if (!node) {
+      node = ctx.createScriptProcessor(1024, 1, 1);
+      node.onaudioprocess = function (e) { pushPcm(e.inputBuffer.getChannelData(0), ctx.sampleRate); };
+    }
+    var sink = ctx.createGain();
+    sink.gain.value = 0;
+    sink.connect(ctx.destination);
+    src.connect(node);
+    node.connect(sink);
+    micNode = node;
+    // WebKit garbage-collects unreferenced audio nodes, which kills capture
+    // silently mid-call: hold every node for the life of the call.
+    micNodes = [src, node, sink];
   }
 
   /* ---------------- audio out ---------------- */
@@ -702,7 +718,8 @@
     active = false; connecting = false; ready = false;
     if (ticker) { clearInterval(ticker); ticker = null; }
     queue = [];
-    try { if (micNode) micNode.disconnect(); } catch (e) {}
+    try { micNodes.forEach(function (n) { n.disconnect(); }); } catch (e) {}
+    micNodes = [];
     try { if (mediaStream) mediaStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     try { if (ctx) ctx.close(); } catch (e) {}
     ctx = micNode = mediaStream = null;
