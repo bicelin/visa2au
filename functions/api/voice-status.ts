@@ -90,7 +90,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
     enabled: enabled && configured,
     provider: wanted in LANES ? wanted : "phonic",
     label: lane.label,
-    adapter: lane.adapter,
+      // Version the adapter URL by commit. Cloudflare serves /js/* with a 2-hour
+    // browser TTL regardless of the origin header, so an unversioned URL keeps
+    // serving a stale adapter after a deploy - which makes a fixed bug look
+    // live and a live bug impossible to reproduce.
+    adapter: lane.adapter + "?v=" + (env.CF_PAGES_COMMIT_SHA || "dev").slice(0, 8),
     tokenEndpoint: lane.token,
     agents,
     reason: !enabled ? "disabled" : configured ? undefined : "no agents configured for this lane",
