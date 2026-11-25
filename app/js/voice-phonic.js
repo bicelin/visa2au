@@ -45,6 +45,10 @@
   // Safari will not start a context created after an await, so a mic or a
   // player built in a later tick stays suspended (silent call, no error).
   var ctx = null, micNode = null, mediaStream = null;
+  // Diagnostics a support report can quote: frames sent to Phonic, and frames
+  // that actually carried microphone audio (0 = the mic never produced audio).
+  var stats = { frames: 0, micFrames: 0 };
+  window.__v2auVoiceStats = stats;
   var outCtx = null, nextPlayTime = 0, playing = [], speechEndAt = 0;
   var ticker = null, queue = [], ready = false, turn = '';
   var els = {}, CALL_LANG = 'en';
@@ -358,7 +362,16 @@
   var SILENT = b64(new Int16Array(FRAME).buffer);
 
   function gated() {
-    return muted || playing.length > 0 || Date.now() - speechEndAt < 350;
+    if (muted) return true;
+    // Safety net: if a playback node's `ended` never fires (iOS does this when
+    // the tab is backgrounded), `playing` would stay non-empty and the gate
+    // would silence the caller for the whole call — output fine, mic "dead".
+    // Once the queued audio timeline is in the past, we are not speaking.
+    if (playing.length && outCtx && outCtx.currentTime > nextPlayTime + 0.4) {
+      playing = [];
+      speechEndAt = Date.now();
+    }
+    return playing.length > 0 || Date.now() - speechEndAt < 350;
   }
 
   /* One 20 ms frame every 20 ms, always. Real audio when the gate is open,
@@ -376,6 +389,7 @@
         send({ type: 'audio_chunk', audio: SILENT });
         return;
       }
+      stats.frames += 1;
       var frame = queue.splice(0, FRAME);
       var pcm = new Int16Array(FRAME);
       for (var i = 0; i < FRAME; i++) pcm[i] = frame[i];
@@ -383,18 +397,17 @@
     }, 20);
   }
 
-  async function startMic() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
-      throw new Error('insecure');
+  async function startMic(pending) {
     if (!ctx) throw new Error('no audio context');
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-    });
+    mediaStream = pending ? await pending : await askMic();
+    if (!mediaStream) throw new Error(micDenied || 'mic');
+    if (mediaStream.getAudioTracks().length === 0) throw new Error('NotFoundError');
     var src = ctx.createMediaStreamSource(mediaStream);
     var sp = ctx.createScriptProcessor(1024, 1, 1);
     sp.onaudioprocess = function (e) {
       if (!active) return;
       var f = downsample(e.inputBuffer.getChannelData(0), ctx.sampleRate, IN_RATE);
+      if (f.length) stats.micFrames += 1;
       for (var i = 0; i < f.length; i++) {
         var s = Math.max(-1, Math.min(1, f[i]));
         queue.push(s < 0 ? s * 0x8000 : s * 0x7fff);
@@ -408,6 +421,23 @@
   }
 
   /* ---------------- audio out ---------------- */
+  /* Ask for the microphone INSIDE the click gesture. iOS Safari will not show
+     the permission prompt outside one, so a request made after the token/WS
+     awaits is rejected — output plays, input stays silent, and it looks like
+     "the module cannot see the mic". */
+  var micDenied = null;
+  function askMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      micDenied = 'insecure';
+      return Promise.resolve(null);
+    }
+    var p = navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+    p.catch(function (e) { micDenied = (e && e.name) || 'error'; });
+    return p;
+  }
+
   function ensureOut() {
     if (!outCtx) outCtx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     if (outCtx.state === 'suspended') outCtx.resume();
@@ -496,6 +526,9 @@
         unlock.start(0);
       } catch (e) {}
     }
+    // Ask for the mic NOW, while the tap still counts as a gesture; the stream
+    // is held and only wired into the graph once the socket is ready.
+    var micPending = askMic();
     CALL_LANG = lang();          // before ui(), so the panel is localized on first paint
     ui();
     if (els.retry) els.retry.hidden = true;
@@ -536,15 +569,16 @@
             orbState('is-listening');
             say(T().connected);
             startTicker();
-            startMic().catch(function (err) {
+            startMic(micPending).catch(function (err) {
               // Surface WHY it failed and keep the panel retryable — a swallowed
               // error leaves the widget dead with a normal-looking "Call ended".
               var t = T(), name = (err && err.name) || '', msg;
-              if (err && err.message === 'insecure') msg = t.insecure;
-              else if (name === 'NotAllowedError' || name === 'SecurityError') msg = t.micBlocked;
-              else if (name === 'NotFoundError' || name === 'OverconstrainedError') msg = t.micMissing;
+              var why = (err && err.message) || name;
+              if (why === 'insecure') msg = t.insecure;
+              else if (name === 'NotAllowedError' || name === 'SecurityError' || why === 'NotAllowedError') msg = t.micBlocked;
+              else if (name === 'NotFoundError' || name === 'OverconstrainedError' || why === 'NotFoundError') msg = t.micMissing;
               else msg = t.micBlocked;
-              stop(msg);
+              stop(msg + (why ? ' [' + why + ']' : ''));
             });
             break;
           case 'conversation_created':
