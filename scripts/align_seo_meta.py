@@ -361,20 +361,35 @@ def main() -> None:
         #     contact block. Hide it while a footer is on screen instead of
         #     moving it out of the thumb zone. Idempotent: keyed on the script id;
         #     self-healing: re-applied by CI, so a rebuild cannot drop it.
+        # Hide ONLY while the footer actually overlaps the button's rect: an
+        # IntersectionObserver with a threshold hides it on any page short
+        # enough to show the footer at load (desktop), which reads as a missing
+        # button. Geometry cannot lie.
         FAB_FOOT = ('<script id="v2au-voice-fab-foot">(function(){'
-                    'var f=document.getElementById("voice-fab");'
-                    'var ft=document.querySelector("footer");'
-                    'if(!f||!ft||!window.IntersectionObserver)return;'
+                    'var f=document.getElementById("voice-fab"),ft=document.querySelector("footer");'
+                    'if(!f||!ft)return;'
                     'f.style.transition="opacity .2s ease";'
-                    'new IntersectionObserver(function(es){'
-                    'var v=es[es.length-1],hide=!!v.isIntersecting;'
-                    'f.style.opacity=hide?"0":"1";'
-                    'f.style.pointerEvents=hide?"none":"";'
-                    'f.setAttribute("aria-hidden",hide?"true":"false");'
-                    'f.tabIndex=hide?-1:0;'
-                    '},{threshold:0.01}).observe(ft);})();</script>')
-        if "v2au-voice-fab-foot" not in html and 'id="voice-fab"' in html:
-            html = html.replace("</body>", FAB_FOOT + "</body>", 1)
+                    'var raf=0,last=null;'
+                    'function upd(){raf=0;'
+                    'var a=f.getBoundingClientRect(),b=ft.getBoundingClientRect();'
+                    'var hit=a.bottom>b.top&&b.bottom>a.top&&a.right>b.left&&b.right>a.left;'
+                    'if(hit===last)return;last=hit;'
+                    'f.style.opacity=hit?"0":"1";'
+                    'f.style.pointerEvents=hit?"none":"";'
+                    'f.setAttribute("aria-hidden",hit?"true":"false");'
+                    'f.tabIndex=hit?-1:0;}'
+                    'function q(){if(!raf)raf=requestAnimationFrame(upd);}'
+                    'window.addEventListener("scroll",q,{passive:true});'
+                    'window.addEventListener("resize",q,{passive:true});'
+                    'setTimeout(upd,300);})();</script>')
+        if 'id="voice-fab"' in html:
+            if "v2au-voice-fab-foot" in html:
+                # Replace in place: an older version of this script may already
+                # be in the page, and a marker check alone would pin it there.
+                html = re.sub(r'<script id="v2au-voice-fab-foot">.*?</script>',
+                              lambda m: FAB_FOOT, html, count=1, flags=re.S)
+            else:
+                html = html.replace("</body>", FAB_FOOT + "</body>", 1)
 
         # 8e) CRAWL PATH for /voice-assistant: the page explains the assistant,
         #     but nothing links to it (the FAB and the panel are JS), so a crawler
