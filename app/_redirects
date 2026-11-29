@@ -60,3 +60,30 @@
 # dead Odoo app endpoints (client portal / auth) -> homepage
 /web/*                    /           301
 /website/*                /           301
+
+# ---------------------------------------------------------------------------
+# Bare .html legacy URLs. Cloudflare Pages only serves /x for /x.html when a file
+# exists, so directory-index pages (/ru/, /fr/) never resolved from /ru.html and
+# 404'd instead. GSC reported these as "Not found (404)" with no redirect.
+# ---------------------------------------------------------------------------
+/ru.html                  /ru/        301
+/fr.html                  /fr/        301
+/pathways.html            /visas      301
+/ru/pathways.html         /ru/visas   301
+/fr/pathways.html         /fr/visas   301
+
+# A legacy Cal.com booking link that pointed at a page which no longer exists.
+/callmd/index.html        /contact    301
+
+# The 820/801 page was published at the shorter slug and moved; Google still
+# crawls the old one and got a hard 404.
+/visas/partner-820-801        /visas/partner-visa-820-801        301
+/ru/visas/partner-820-801     /ru/visas/partner-visa-820-801     301
+/fr/visas/partner-820-801     /fr/visas/partner-visa-820-801     301
+
+# The family-violence visa pages were retired and their content became a blog
+# article — send the old URLs at the article rather than the homepage, so the
+# topical match survives.
+/visas/family-violence-provisions.html        /blog/domestic-violence-family-violence-provisions-partner-visa        301
+/ru/visas/family-violence-provisions.html     /ru/blog/domestic-violence-family-violence-provisions-partner-visa     301
+/fr/visas/family-violence-provisions.html     /fr/blog/domestic-violence-family-violence-provisions-partner-visa     301
