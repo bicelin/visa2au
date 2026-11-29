@@ -33,6 +33,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -274,22 +275,31 @@ def _prompt(query: str, seed: str) -> str:
     return f"{STYLE}{query}. Included Australian detail: {aussie_cue(seed or query)}."
 
 
-def flux2_generate(query: str, width: int = 1440, height: int = 810,
+def flux2_generate(query: str, width: int = 1536, height: int = 864,
                    model: str = KLEIN_MODEL, seed: str = "") -> tuple:
     """FLUX.2 on Workers AI. It honours width/height, so the 16:9 hero is native
     — no crop and no upscale — but it only accepts multipart/form-data; a JSON
-    body fails with "required properties at '/' are 'multipart'". Cost measured
-    against the rate card: ~189 neurons a hero, about what flux-1-schnell costs
-    for a smaller, softer frame."""
+    body fails with "required properties at '/' are 'multipart'".
+
+    Both dimensions are the site's 1536x864 floor and both are multiples of 16
+    (96 and 54), because the model silently snaps each side to the nearest
+    multiple: asking for 1440x810 returns 1440x800, and no crop can invent the
+    missing rows or reach the 1536-wide gate.
+    Cost measured against the rate card: ~189 neurons a hero, about what
+    flux-1-schnell costs for a smaller, softer frame."""
     token = CF_TOKEN.read_text().strip()
-    body, ctype = _multipart({"prompt": _prompt(query, seed),
-                              "width": str(width), "height": str(height)})
-    req = urllib.request.Request(
-        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}",
-        data=body, headers={"Authorization": f"Bearer {token}", "Content-Type": ctype})
-    try:
+
+    def _request(w: int, h: int) -> dict:
+        body, ctype = _multipart({"prompt": _prompt(query, seed),
+                                  "width": str(w), "height": str(h)})
+        req = urllib.request.Request(
+            f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{model}",
+            data=body, headers={"Authorization": f"Bearer {token}", "Content-Type": ctype})
         with urllib.request.urlopen(req, timeout=240) as resp:
-            payload = json.load(resp)
+            return json.load(resp)
+
+    try:
+        payload = _request(width, height)
     except urllib.error.HTTPError as err:
         body = err.read().decode("utf-8", "replace")
         if "daily free allocation" in body:
@@ -299,7 +309,22 @@ def flux2_generate(query: str, width: int = 1440, height: int = 810,
                 "The quota resets at 00:00 UTC (11:00 AEDT); use --model schnell only "
                 "if some budget remains, otherwise wait or upgrade to Workers Paid."
             ) from None
-        raise RuntimeError(f"HTTP {err.code}: {body[:300]}") from None
+        if err.code == 500 and (width, height) != (1440, 816):
+            # Observed: klein-4b answers 500 for 1536x864 but serves 1440x816.
+            # Take the smaller frame and resample up rather than fail the post.
+            print(f"  {model.split('/')[-1]}: {width}x{height} refused (500), "
+                  f"retrying 1440x816")
+            try:
+                payload = _request(1440, 816)
+            except urllib.error.HTTPError as err2:
+                body2 = err2.read().decode("utf-8", "replace")
+                if "daily free allocation" in body2:
+                    raise RuntimeError(
+                        "Workers AI daily free allocation exhausted (10,000 neurons)."
+                    ) from None
+                raise RuntimeError(f"HTTP {err2.code}: {body2[:300]}") from None
+        else:
+            raise RuntimeError(f"HTTP {err.code}: {body[:300]}") from None
     if not payload.get("success"):
         raise RuntimeError(str((payload.get("errors") or [{}])[0]))
     result = payload["result"]
@@ -312,12 +337,25 @@ def flux2_generate(query: str, width: int = 1440, height: int = 810,
     img.load()
     w, h = img.size
     target_h = int(round(w * 9 / 16))
-    if h != target_h:  # klein-4b sometimes returns 1440x800
+    if h < target_h:
+        # The model snapped the height below 16:9 and a crop cannot invent rows.
+        raise RuntimeError(
+            f"{model.split('/')[-1]} returned {w}x{h}, which is shorter than the "
+            f"16:9 target {w}x{target_h}. Request a height that is a multiple of "
+            f"16 (e.g. 816) rather than one the model will round down.")
+    if h != target_h:  # 816 -> 810, or any taller frame
         top = max(0, (h - target_h) // 2)
         img = img.crop((0, top, w, top + target_h))
+    note = "native"
+    if img.size[0] < 1536:
+        # The article gate wants a 1536x864 master. If the model gave us less,
+        # resample once with Lanczos — a 6.7% lift on a 1440-wide frame is
+        # invisible at the 768 CSS-px article column, and a missing hero is not.
+        img = img.resize((1536, 864), Image.Resampling.LANCZOS)
+        note = f"upscaled from {w}x{h}"
     buf = io.BytesIO()
     img.convert("RGB").save(buf, "JPEG", quality=84, optimize=True, progressive=True)
-    print(f"  {model.split('/')[-1]}: {w}x{h} -> {img.size[0]}x{img.size[1]} native, {neurons} neurons")
+    print(f"  {model.split('/')[-1]}: {w}x{h} -> {img.size[0]}x{img.size[1]} {note}, {neurons} neurons")
     return {"id": "ai-" + hashlib.sha256(raw[:4096]).hexdigest()[:10], "source": "ai",
             "model": model, "neurons": neurons, "query": query}, buf.getvalue()
 
@@ -420,7 +458,14 @@ def main() -> int:
     known = existing_hashes()
 
     if args.source == "flux":
-        result, data = generate(query, args.model, args.slug)
+        try:
+            result, data = generate(query, args.model, args.slug)
+        except RuntimeError as err:
+            # Quota exhaustion and model refusals are expected states, not crashes:
+            # print the sentence a human can act on and stop with a status the
+            # caller can distinguish from a rejected image.
+            print(f"  not generated: {err}")
+            return 3
         ok, why, meta = judge(result, data)
         if not ok:
             print(f"  rejected: {why}")
