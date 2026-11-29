@@ -108,16 +108,37 @@ out wrong, so when the place must be true, use real photography.
 
 ## Model and cost
 
-Default `@cf/black-forest-labs/flux-2-klein-4b` at 1440×810 through Cloudflare
-Workers AI. It honours width/height (multipart/form-data only — a JSON body is
-rejected) at roughly **189 neurons a hero**, about what `flux-1-schnell` used to
-cost for a smaller, softer, cropped frame.
+**One model: `@cf/black-forest-labs/flux-2-klein-4b`.** Do not reach for the others —
+`flux-2-dev` bills ~9,400–16,900 neurons (the whole 10,000/day free allowance in one
+image) and `klein-9b` buys marginally better faces for several times the cost. At
+**~189 neurons a hero** the free allowance is roughly **52 heroes a day**, which is more
+blog art than this site publishes in a month.
 
-`flux-2-dev` is visibly stronger (best materials, light, and the only one that gets
-faces right) but costs **~9,400–16,900 neurons** an image — effectively the whole
-daily free allowance of 10,000, or about $0.10–0.19. Use it deliberately: one hero
-at a time, and expect the day's generation to end there. `flux-1-schnell` remains
-the cheap fallback at ~173 neurons.
+Two behaviours of the model are not documented anywhere and cost a full day of quota to
+discover, so they belong here:
+
+- **It silently snaps each side to a multiple of 16.** Ask for `1440×810` and you get
+  `1440×800`; no crop can invent the missing ten rows, so the gate rejects the frame as
+  too small. Ask in multiples of 16 — `1440×816` or `1536×864` (96 and 54).
+- **`1536×864` returns HTTP 500 on klein-4b**, while `1440×816` succeeds. The generator
+  therefore asks for 1536×864, and on a 500 retries `1440×816` and resamples once to
+  1536×864 with Lanczos. A 6.7% lift is invisible at the 768 px article column; a missing
+  hero is not.
+
+Multipart only: a JSON body is rejected with
+`required properties at '/' are 'multipart'`. The output is JSON containing a
+base64 JPEG, not an image body.
+
+Quota exhaustion arrives as `code 429` with `daily free allocation` in the body, not as a
+network error. It resets at **00:00 UTC (11:00 AEDT)** and the script prints that as a
+sentence and exits `3`, so a cron run cannot mistake it for a rejected picture.
+`flux-1-schnell` is kept only as the emergency path at ~173 neurons.
+
+**Not available on this account:** Z-Image and Qwen-Image. `qwen` resolves to text models
+only (`qwen3-embedding-0.6b`, `qwen2.5-coder-32b`, `qwen3.8-27b`). The whole text-to-image
+roster is FLUX.2 ×3, FLUX.1 schnell, and Leonardo `phoenix-1.0` / `lucid-origin`. The two
+klein models also accept an input image — they are tagged `edit`, so image-to-image works
+even though the catalogue has no `image-to-image` task.
 
 ## Attribution
 
