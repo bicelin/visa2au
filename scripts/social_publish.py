@@ -58,16 +58,19 @@ DELAY_MINUTES = 10
 # sent by a first cron run, or day one posts sixteen articles in three languages.
 SOCIAL_SINCE = dt.datetime(2026, 11, 28, 0, 0, tzinfo=dt.timezone(dt.timedelta(hours=11)))
 
-# One channel per language. Override with TG_CHANNEL_EN / TG_CHANNEL_RU / TG_CHANNEL_FR.
+# Only ONE Telegram channel exists: @visa2au, and it is the RUSSIAN channel
+# (601 subscribers, "Visa2.au: Австралия — переезды и иммиграция"). Verified
+# 2026-11-30: @visa2au_ru, @visa2au_en and @visa2au_fr are unregistered
+# usernames, so mapping en/fr to them would either 400 on a dead username or,
+# worse, address English copy at the Russian channel. A language with no channel
+# entry is therefore skipped rather than guessed at.
 CHANNELS = {
-    "en": os.environ.get("TG_CHANNEL_EN", "@visa2au"),
-    "ru": os.environ.get("TG_CHANNEL_RU", "@visa2au_ru"),
-    "fr": os.environ.get("TG_CHANNEL_FR", "@visa2au_fr"),
+    "ru": os.environ.get("TG_CHANNEL_RU", "@visa2au"),
 }
 # Point at a mock in tests: TELEGRAM_API_BASE=http://127.0.0.1:8899
 TG_API = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org")
 TG_TOKEN_FILE = pathlib.Path.home() / ".hermes/secrets/telegram_publisher_token"
-POSTIZ_BASE = os.environ.get("POSTIZ_BASE", "https://api.postiz.com")
+POSTIZ_BASE = os.environ.get("POSTIZ_BASE", "https://postiz.visa2.au")
 POSTIZ_KEY_FILE = pathlib.Path.home() / ".hermes/secrets/postiz_api_key"
 
 
@@ -164,8 +167,14 @@ def calendar(now: dt.datetime | None = None) -> list[dict]:
     rows = []
     for p in posts():
         when = _parse_when(p)
-        channel = CHANNELS[p["lang"]]
+        channel = CHANNELS.get(p["lang"])
         text = message_for(p)
+        if channel is None:
+            # No channel for this language: it must never be sent, and it must not
+            # borrow another language's channel either.
+            rows.append({"post": p, "when": when, "channel": None, "text": text,
+                         "key": None, "state": "no-channel"})
+            continue
         key = key_for(p, channel, text)
         if when is None:
             state = "no-date"
@@ -278,7 +287,7 @@ def cmd_calendar(now: dt.datetime | None) -> int:
     for r in rows:
         when = (r["when"].astimezone(dt.timezone(dt.timedelta(hours=11))).strftime("%Y-%m-%d %H:%M")
                 if r["when"] else "—")
-        print(f"{when:22} {r['post']['lang']:4} {r['state']:10} {r['channel']:15} {r['post']['slug']}")
+        print(f"{when:22} {r['post']['lang']:4} {r['state']:10} {(r['channel'] or '—'):15} {r['post']['slug']}")
     counts: dict[str, int] = {}
     for r in rows:
         counts[r["state"]] = counts.get(r["state"], 0) + 1
@@ -288,6 +297,11 @@ def cmd_calendar(now: dt.datetime | None) -> int:
 
 def cmd_due(args, now: dt.datetime) -> int:
     rows = [r for r in calendar(now) if r["state"] == "due"]
+    if getattr(args, "lang", None):
+        rows = [r for r in rows if r["post"]["lang"] in args.lang]
+        if not rows:
+            print(f"nothing due for {'/'.join(args.lang)}")
+            return 0
     if not rows:
         print("nothing due")
         return 0
@@ -361,6 +375,9 @@ def main() -> int:
     ap.add_argument("--provider", choices=["telegram", "postiz"], default="telegram")
     ap.add_argument("--integration", action="append", help="Postiz integration id (repeatable)")
     ap.add_argument("--limit", type=int, default=5)
+    ap.add_argument("--lang", action="append", choices=sorted(CMS),
+                    help="restrict to these languages (repeatable). Languages with no "
+                         "channel are skipped anyway; this is the belt to that braces.")
     ap.add_argument("--now", help="ISO timestamp to treat as now (for testing)")
     ap.add_argument("--skip-url-check", action="store_true",
                     help="send even if the live URL does not return 200 (staging)")
