@@ -369,8 +369,16 @@ def flux_generate(query: str, steps: int = 4, seed: str = "") -> tuple:
         f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/{SCHNELL_MODEL}",
         data=body, headers={"Authorization": f"Bearer {token}",
                             "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        payload = json.load(resp)
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            payload = json.load(resp)
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", "replace")
+        if "daily free allocation" in detail:
+            raise RuntimeError(
+                "Workers AI daily free allocation exhausted (10,000 neurons); "
+                "it resets at 00:00 UTC (11:00 AEDT).") from None
+        raise RuntimeError(f"HTTP {err.code}: {detail[:300]}") from None
     if not payload.get("success"):
         raise RuntimeError(str((payload.get("errors") or [{}])[0]))
     raw = base64.b64decode(payload["result"]["image"])
