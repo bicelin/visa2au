@@ -68,7 +68,7 @@ values
 
 ### Понимание разных культур
 
-Наша команда говорит на английском, русском, украинском и тагальском (филиппинском) языках и работает с клиентами из разных культур. Мы понимаем трудности, с которыми сталкиваются мигранты, — и предоставляем услуги с учётом культурных особенностей.
+Our team speaks English, Russian, Ukrainian and Tagalog (Filipino) and works with clients from diverse backgrounds. We understand the challenges migrants face — and provide culturally sensitive service.
 
 ## О Visa2AU
 
