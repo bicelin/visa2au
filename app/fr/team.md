@@ -68,11 +68,11 @@ L’excellence dans chaque aspect de notre travail — de la préparation des do
 
 ### Compréhension multiculturelle
 
-Our team speaks English, Russian, Ukrainian and Tagalog (Filipino) and works with clients from diverse backgrounds. We understand the challenges migrants face — and provide culturally sensitive service.
+Notre équipe parle anglais, russe, ukrainien et tagalog (filipino) et travaille avec des clients d’horizons divers. Nous comprenons les défis des migrants — et offrons un service culturellement sensible.
 
 ## À propos de Visa2AU
 
-Visa2AU Pty Ltd has guided individuals, families and employers through Australian immigration since 2024. The company was registered in 2024 — the experience behind it reaches back further. From our North Sydney office we serve clients across Australia and worldwide — in English and Russian — with transparent fixed-fee pricing and a simple promise: honest advice about your prospects before you spend a dollar.
+Visa2AU Pty Ltd accompagne particuliers, familles et employeurs dans leur immigration australienne depuis 2024. La société a été enregistrée en 2024 — mais l’expérience derrière elle remonte bien plus loin. Depuis notre bureau de North Sydney, nous servons des clients partout en Australie et dans le monde — en anglais, russe, ukrainien et tagalog — avec des honoraires fixes transparents et une promesse simple : des conseils honnêtes sur vos chances avant que vous ne dépensiez un dollar.
 
 - MARN 0534230 · 2418663
 - NAATI CPN0VW21W

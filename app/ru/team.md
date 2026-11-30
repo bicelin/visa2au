@@ -68,11 +68,11 @@ values
 
 ### Понимание разных культур
 
-Our team speaks English, Russian, Ukrainian and Tagalog (Filipino) and works with clients from diverse backgrounds. We understand the challenges migrants face — and provide culturally sensitive service.
+Наша команда говорит на английском, русском, украинском и тагальском (филиппинском) языках и работает с клиентами из разных культур. Мы понимаем трудности, с которыми сталкиваются мигранты, — и предоставляем услуги с учётом культурных особенностей.
 
 ## О Visa2AU
 
-Visa2AU Pty Ltd has guided individuals, families and employers through Australian immigration since 2024. The company was registered in 2024 — the experience behind it reaches back further. From our North Sydney office we serve clients across Australia and worldwide — in English and Russian — with transparent fixed-fee pricing and a simple promise: honest advice about your prospects before you spend a dollar.
+Visa2AU Pty Ltd с 2024 года помогает частным лицам, семьям и работодателям проходить австралийскую иммиграцию. Компания зарегистрирована в 2024 году — но опыт, стоящий за ней, уходит гораздо дальше. Из нашего офиса в Северном Сиднее мы работаем с клиентами по всей Австралии и по всему миру — на английском, русском, украинском и тагальском языках — с прозрачными фиксированными гонорарами и простым обещанием: честная оценка ваших перспектив до того, как вы заплатите хотя бы доллар.
 
 - MARN 0534230 · 2418663
 - NAATI CPN0VW21W
