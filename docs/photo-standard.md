@@ -58,44 +58,105 @@ The reason is hierarchy: the amber call-to-action must be the most saturated thi
 on the page. If the photograph also carries strong amber and navy, the button stops
 pulling.
 
-## Australian identity: places, materials, light — and people
+## Style lines: four looks, one per article, never a blend
 
 The company is Australian, so the set should look Australian rather than generic
-stock. `scripts/fetch_blog_art.py` holds the approved cue list and picks one per
-post, deterministically from the slug, so a rebuild keeps the same image. Three
-registers, mixed by subject:
+stock — but "slightly Australian" is a *finish*, not a prop list. An article picks
+**one** line and stays in it. Mixing registers inside a single frame is how a set
+starts looking like stock collage: a wattle sprig on the desk, a super-imposed
+skyline and a wildlife cameo in the same picture read as a tourism brochure.
 
-**City and landscape**
-- a ferry crossing the harbour in flat morning light
-- a sandstone terrace street with a tram line
-- a laneway café table, cups and a folded paper
-- a river walk with mangroves at low tide
-- a wide outback horizon under a high pale sky
-- a beach car park with surfboards on a roof rack
+`scripts/fetch_blog_art.py` holds these lines in `STYLE_LINES` and picks the line
+and one cue inside it deterministically from the slug, so a rebuild keeps the same
+look. Choose by subject:
 
-**Materials and light**
+**1 · Quiet Documentary** — the default for anything about people and process.
+Natural window light, low contrast, warm-neutral grade, muted saturation. People
+candid, mid-task, faces not the subject. Cue lives in the background and is never
+remarked on.
+
+- eucalyptus canopy out of focus overhead
+- a magpie on a paling fence, soft in the background
+- a flyscreen door standing slightly open
 - pale eucalyptus leaves in a plain glass jar
 - a weathered timber paling with morning light across it
+- a child's shoes by a front door, an adult's beside them
+
+**2 · Warm Still Life** — for fees, documents, policy, money. No people. One object
+does the work on a timber or laminate surface, sandstone-and-cream palette, one soft
+light source from the side.
+
 - a warm sandstone wall, ochre toned, softly lit
 - sun-bleached linen on a timber table
 - native wattle sprigs in a plain ceramic vase
 - a eucalyptus branch shadow across a cream wall
+- a kettle on a laminate bench with a 240 V socket in the background
+- a pair of thongs by a back door
 
-**Lifestyle, with people**
-- a family unpacking groceries on a kitchen bench
-- a student at a shared desk with a laptop and a mug
-- a commuter on a platform, turned away, morning light
-- two people talking across a small table, faces out of frame
-- a child's shoes by a front door, an adult's beside them
+**3 · Coastal Light** — for visitor visas, holidays, arrival, family reunion.
+High-key sun, bleached highlights, sand and salt, wide space. Slightly over-exposed
+on purpose, never garish.
 
-Boundaries on the list: **no flags, no koalas, no "AUSTRALIA" lettering, no
-souvenir clichés.** Identity comes from place, material and light, not symbols. And
-**real landmarks are stock-only** — a generated Opera House or Harbour Bridge comes
-out wrong, so when the place must be true, use real photography.
+- a beach car park with surfboards on a roof rack
+- a ferry crossing the harbour in flat morning light
+- a river walk with mangroves at low tide
+- coastal heath and bleached driftwood in the foreground
+- a rotary clothesline with washing in the background
+- an esky and a folded beach towel on a verandah
+
+**4 · City Grain** — for employer sponsorship, skills, work. Cooler, flatter,
+slightly overcast, brick and iron. Street-level and workmanlike.
+
+- a sandstone terrace street with a tram line
+- a red-brick terrace with an iron-lace balcony
+- a laneway café table, cups and a folded paper
+- a tram passing, motion-blurred, behind the subject
+- a milk-bar awning on a quiet corner
+- an unmarked high-vis vest on a hook
+
+**Boundaries, common to all four lines:** no flags, no koalas, no "AUSTRALIA"
+lettering, no souvenir clichés — identity comes from place, material and light.
+**Real landmarks are stock-only**: a generated Opera House or Harbour Bridge comes
+out wrong, so use real photography when the place must be true. Wildlife appears
+only as a background detail, never as the subject, and never as a mascot.
+
+**No generic Aboriginal-style overlay.** Dot-art, ochre hand-stencils and
+"Indigenous-inspired" pattern layers are not a texture to apply: they are the
+cultural property of particular peoples and artists, and a template motif on a
+migration site is appropriation with a commercial edge. If an Aboriginal visual
+element is wanted, the only honest route is a real artwork licensed from a named
+artist with credit recorded in `CREDITS.md` — and the frame then belongs to that
+artwork, not to a filter. Until that exists, carry Australian identity with the
+cues above.
+
+### Name the element, every time a picture is shown
+
+An Australian cue that nobody can point at is decoration, not identity. Whenever
+samples are presented — a pool, an A/B, a contact sheet, a single proposed hero —
+**every image carries its cue in words beside it**, drawn from the list above:
+*"ferry crossing the harbour, flat morning light"*, *"eucalyptus shadow across a
+cream wall"*. Three reasons this is a rule rather than a nicety:
+
+- **It is falsifiable.** `fetch_blog_art.py` already picks the cue deterministically
+  from the slug, so the prompt claims one; stating it lets anyone check the frame
+  actually contains it. A model asked for "coastal Australian light" will happily
+  return a generic sunset.
+- **It catches the silent failure.** A cue that is stated and then absent from the
+  frame is a rejected candidate, not a judgement call. Say *"no cue visible —
+  regenerate"* rather than shipping the frame and hoping.
+- **It makes the set cohere.** At 200 px the approved cues read as one shoot; the
+  naming is how a reviewer sees that without opening every file.
+
+If a frame is generated without a cue from the list, it is a still-life or a
+document prop, and it should say so explicitly — *"no Australian element: blank
+envelope, desk prop"* — never be presented as though it carried one.
 
 ## Composition and grade
 
-- **1440×810 native 16:9** from the model, not a crop from a square. No upscaling.
+- **1536×864 at the end, from a 1536×1024 frame that is centre-cropped** — on
+  MartLLM the crop is the cheap route (see model and cost); on Workers AI klein ask
+  in multiples of 16 and resample once. Never upscale a smaller frame to reach the
+  gate, and never crop from a square.
 - The notable detail sits left of centre. Do not reserve a headline zone inside the
   image — the article template puts the headline **above** the image, so requested
   negative space only made frames emptier.
@@ -108,11 +169,44 @@ out wrong, so when the place must be true, use real photography.
 
 ## Model and cost
 
-**One model: `@cf/black-forest-labs/flux-2-klein-4b`.** Do not reach for the others —
-`flux-2-dev` bills ~9,400–16,900 neurons (the whole 10,000/day free allowance in one
-image) and `klein-9b` buys marginally better faces for several times the cost. At
-**~189 neurons a hero** the free allowance is roughly **52 heroes a day**, which is more
-blog art than this site publishes in a month.
+**Model of record: `openai/gpt-image-2-6-flare`, bought through MartLLM**
+(`https://api.martllm.com/v1/images/generations`, key `MCP_MARTLLM_API_KEY`). It is
+the model the samples were chosen from, and it is the one to reach for first: the
+cheapest route to a gate-passing hero measured so far, and the strongest
+compositions in a six-topic A/B against `google/nano-banana-2-1`.
+
+**Quote before every purchase.** `POST /v1/quote` prices one exact request without
+charging; `GET /v1/models/<id>` gives the catalogue floor per resolution
+(`pricing.resolutions[].usd`). `scripts/mart_quote.py` runs the whole matrix. Never
+budget from the "best offer" badge on a model page — it is an advert, and two models
+advertised at `$0.0086` and `$0.0113` billed `$0.0864` and `$0.0912`.
+
+**The size you ask for is what you pay, and the enum is a trap.** The model offers
+`1024x1024, 1024x768, 768x1024, 1536x1024, 1024x1536`. Ask for a size outside that
+list — including the gate's own `1536x864` — and the request routes to a seller that
+special-cases it at **ten times the price**:
+
+| request | billed | returned |
+| --- | --- | --- |
+| `1536x1024` (offered) | **$0.0086** | 1536×1024 |
+| `1536x864` (not offered) | $0.0864 | 1536×864 |
+
+So the pipeline asks for **1536×1024 and centre-crops 80 px off each side to
+1536×864** — a pure crop, no resample, no upscale, a tenth of the price. Do not
+"fix" this by asking for 1536×864 directly.
+
+`-edit` in the id (`…-flare-edit`) does **not** mean text-to-image is unavailable:
+that model generates fine on `/v1/images/generations`, and only its `/v1/images/edits`
+endpoint needs a source picture. Probe with a prompt-only call instead of inferring
+the kind from the name. Its catalogue entry can read `available: false` while no
+seller is serving it (`503 no_available_provider`) — transient, not a licence
+problem.
+
+**Fallback, quota-free: `@cf/black-forest-labs/flux-2-klein-4b`** on Workers AI
+(~189 neurons a hero, ~52 heroes a day on the free allowance). Reach for it when the
+MartLLM balance or a seller is down, not as a cost saving — `flux-2-dev` bills
+~9,400–16,900 neurons, the whole 10,000/day allowance in one image, and
+`klein-9b` buys marginally better faces for several times the cost.
 
 Two behaviours of the model are not documented anywhere and cost a full day of quota to
 discover, so they belong here:

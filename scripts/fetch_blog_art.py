@@ -27,6 +27,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import pathlib
 import re
 import secrets
@@ -229,34 +230,91 @@ STYLE = (
 # Symbols are out: a flag, a koala or the word AUSTRALIA turns a still-life into a
 # souvenir, and on a migration site it edges toward a claim the image cannot make.
 # Real landmarks (Opera House, Harbour Bridge) are stock-only — generation mangles them.
-AUSSIE_CUES = (
-    # city and landscape
-    "a ferry crossing the harbour in flat morning light",
-    "a sandstone terrace street with a tram line",
-    "a laneway cafe table, cups and a folded newspaper",
-    "a river walk with mangroves at low tide",
-    "a wide outback horizon under a high pale sky",
-    "a beach car park with surfboards on a roof rack",
-    # materials and light
-    "pale eucalyptus leaves in a plain glass jar",
-    "a weathered timber paling with morning light across it",
-    "a warm sandstone wall, ochre toned, softly lit",
-    "sun-bleached linen on a timber table",
-    "native wattle sprigs in a plain ceramic vase",
-    "a eucalyptus branch shadow across a cream wall",
-    # lifestyle, with people
-    "a family unpacking groceries on a kitchen bench",
-    "a student at a shared desk with a laptop and a mug",
-    "a commuter on a platform, turned away, morning light",
-    "two people talking across a small table, faces out of frame",
-    "a child's shoes by a front door with an adult's beside them",
-)
+# No generic Aboriginal-style overlay: dot-art and ochre stencils are the cultural
+# property of particular peoples, not a texture — only a licensed artwork from a named
+# artist may appear, and then it is the artwork that sets the frame.
+#
+# Four lines, one per article, never a blend. Each carries its own light and grade, so
+# a set drawn from one line reads as one shoot, and a frame drawn from two reads as a
+# collage. The line is chosen per article by subject; the cue inside it is chosen
+# deterministically from the slug.
+STYLE_LINES = {
+    "documentary": {
+        "prompt": ("Documentary photograph, Australian setting, flat overcast daylight, "
+                   "desaturated warm-neutral grade, visible grain, low contrast, deeper "
+                   "shadows, 35mm reportage, people candid and mid-task, faces not the "
+                   "subject, unposed and unstyled"),
+        "cues": (
+            "a grey-green eucalyptus canopy out of focus above the frame",
+            "a black-and-white magpie perched on a timber paling fence behind the subject",
+            "a pale aluminium flyscreen door standing ajar behind the subject",
+            "silver-dollar eucalyptus leaves in a clear glass jar on the bench",
+            "weathered grey timber paling boards with morning sun raking across them",
+            "two pairs of shoes by a front door, one adult and one child, doorway visible",
+        ),
+    },
+    "still-life": {
+        "prompt": ("Editorial still life, Australian setting, one hard light source from "
+                   "the side casting a long shadow, warm cream and honey-toned timber, "
+                   "deep chiaroscuro, no people, no props beyond the one subject"),
+        "cues": (
+            "a ochre-honey sandstone block wall behind the subject, softly lit",
+            "sun-bleached linen napkin folded on a honey-toned timber table",
+            "yellow-gold wattle blossom sprigs in a plain cream ceramic vase",
+            "a eucalyptus branch shadow cast sharp across a cream plaster wall",
+            "a stainless kettle on a laminate bench with a white 240 V power socket on the wall behind",
+            "two rubber flip-flops left by a painted back door, one on its side",
+        ),
+    },
+    "coastal": {
+        "prompt": ("Editorial photograph, Australian coast, high-key summer sunlight, "
+                   "blown highlights, bright blue-white palette, sand and salt haze, wide "
+                   "open space, deliberately over-exposed, crisp shadows"),
+        "cues": (
+            "a beach car park with three surfboards on a roof rack, sand on the bitumen",
+            "a green-and-cream ferry crossing the harbour in flat morning light",
+            "a mangrove boardwalk at low tide with exposed roots and mud",
+            "coastal heath and bleached driftwood across the foreground",
+            "a galvanised rotary clothesline with washing lifting in the wind",
+            "a white esky with a striped towel folded on its lid, on a timber verandah",
+        ),
+    },
+    "city": {
+        "prompt": ("Editorial photograph, Australian inner-city street, cool blue-grey "
+                   "overcast light, muted palette, brick and painted iron, street-level "
+                   "and workmanlike, no sunshine, shallow depth of field"),
+        "cues": (
+            "honey sandstone terrace houses with wrought-iron lace balconies and a tram line",
+            "a red-brick terrace with a painted iron-lace balcony and a narrow front path",
+            "a laneway cafe table with two cups and a folded newspaper",
+            "a green-and-white tram passing, motion-blurred, behind the subject",
+            "a painted milk-bar awning on a quiet corner, no lettering on it",
+            "an unmarked navy high-visibility vest hanging on a hook",
+        ),
+    },
+}
+DEFAULT_LINE = "documentary"
+# Kept so older callers and the cue-hash order do not change under a rebuild.
+AUSSIE_CUES = tuple(c for line in STYLE_LINES.values() for c in line["cues"])
 
 
-def aussie_cue(seed: str) -> str:
+def pick_line(seed: str, line: str | None = None) -> str:
+    """Choose the style line for an article: explicit, else derived from the slug."""
+    if line:
+        if line not in STYLE_LINES:
+            raise RuntimeError(f"unknown style line '{line}' "
+                               f"(have: {', '.join(STYLE_LINES)})")
+        return line
+    names = sorted(STYLE_LINES)
+    idx = int(hashlib.sha256(seed.encode()).hexdigest()[8:16], 16) % len(names)
+    return names[idx]
+
+
+def aussie_cue(seed: str, line: str | None = None) -> str:
     """Deterministic per slug, so a rebuild keeps the same cue."""
-    idx = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) % len(AUSSIE_CUES)
-    return AUSSIE_CUES[idx]
+    cues = STYLE_LINES[pick_line(seed, line)]["cues"]
+    idx = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) % len(cues)
+    return cues[idx]
 
 
 def _multipart(fields: dict) -> tuple:
@@ -421,6 +479,111 @@ def encode(data: bytes, width: int = 1600, quality: int = 82) -> tuple[bytes, in
     return buf.getvalue(), img.width, img.height
 
 
+MARTLLM_MODEL = "openai/gpt-image-2-6-flare"
+MARTLLM_BASE = "https://api.martllm.com/v1"
+MARTLLM_ENV = pathlib.Path.home() / ".hermes/.env"
+MARTLLM_KEY_NAME = "MCP_MARTLLM_API_KEY"
+# The model offers 1024x1024, 1024x768, 768x1024, 1536x1024, 1024x1536 — and nothing
+# else. 1536x864 is outside that enum and routes to a seller that bills ten times as
+# much ($0.0864 against $0.0086), so ask for the listed size and crop.
+MARTLLM_SIZE = "1536x1024"
+GATE_W, GATE_H = 1536, 864
+
+
+def _martllm_key() -> str:
+    key = os.environ.get(MARTLLM_KEY_NAME)
+    if key:
+        return key.strip()
+    if MARTLLM_ENV.exists():
+        for line in MARTLLM_ENV.read_text().splitlines():
+            if line.startswith(f"{MARTLLM_KEY_NAME}="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    raise RuntimeError(f"no {MARTLLM_KEY_NAME} in the environment or {MARTLLM_ENV}")
+
+
+def _post_json(url: str, body: dict, timeout: int = 240) -> dict:
+    req = urllib.request.Request(
+        url, data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {_martllm_key()}",
+                 "Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")
+        raise RuntimeError(f"HTTP {e.code}: {detail[:300]}")
+
+
+def martllm_quote(prompt: str, size: str = MARTLLM_SIZE,
+                  resolution: str = "1K") -> float | None:
+    """Price one exact request without buying it. POST /v1/quote charges nothing."""
+    try:
+        resp = _post_json(f"{MARTLLM_BASE}/quote", {
+            "model": MARTLLM_MODEL, "prompt": prompt, "resolution": resolution,
+            "n": 1, "size": size}, timeout=45)
+    except RuntimeError as err:
+        print(f"  quote unavailable ({str(err)[:80]}) — proceeding on the measured "
+              f"$0.0086/hero", flush=True)
+        return None
+    return resp.get("cost_usd")
+
+
+def martllm_generate(query: str, seed: str = "", line: str | None = None,
+                     cue: str | None = None) -> tuple[dict, bytes]:
+    """Model of record: openai/gpt-image-2-6-flare through MartLLM.
+
+    Generates at 1536x1024 — a size the model actually offers — and centre-crops to
+    the gate's 1536x864. The crop is a pure trim with no resample, so the frame stays
+    natively sharp, and it is a tenth the price of asking for 1536x864 directly.
+
+    One style line per article, chosen explicitly or from the slug, and one cue from
+    inside that line — never cues from two lines in one frame. Both are returned with
+    the result so they can be printed beside the sample and recorded in CREDITS.md:
+    a cue nobody can point at is decoration, not identity.
+    """
+    chosen = pick_line(seed or query, line)
+    cue = cue or aussie_cue(seed or query, chosen)
+    # A still-life's cue IS its subject; asking for one object and then a second
+    # unrelated one produces a frame that satisfies neither, so do not repeat the
+    # clause when the cue is already in the subject.
+    cue_clause = ("" if cue.lower() in query.lower()
+                  else (f" One discreet Australian detail, background only and never the "
+                        f"subject of the frame: {cue}."))
+    prompt = (f"{STYLE_LINES[chosen]['prompt']}. Subject: {query}.{cue_clause} "
+              f"The frame should feel quietly Australian without announcing it. "
+              f"No logos, no crests, no flags, no readable text anywhere: any paper, "
+              f"card or screen is blank or out of focus.")
+    print(f"  line: {chosen}  ·  Australian element: {cue}", flush=True)
+    cost = martllm_quote(prompt)
+    if cost is not None:
+        print(f"  quoted ${cost:.5f} for {MARTLLM_SIZE} at 1K", flush=True)
+    resp = _post_json(f"{MARTLLM_BASE}/images/generations", {
+        "model": MARTLLM_MODEL, "prompt": prompt, "resolution": "1K", "n": 1,
+        "size": MARTLLM_SIZE})
+    items = resp.get("data") or []
+    if not items or not items[0].get("url"):
+        raise RuntimeError(f"no image in response: {str(resp)[:200]}")
+    url = items[0]["url"]
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {_martllm_key()}"})
+    with urllib.request.urlopen(req, timeout=240) as r:
+        raw = r.read()
+    img = Image.open(io.BytesIO(raw)).convert("RGB")
+    w, h = img.size
+    target_h = int(round(w * GATE_H / GATE_W))
+    if h > target_h:
+        top = (h - target_h) // 2
+        img = img.crop((0, top, w, top + target_h))
+    if img.size != (GATE_W, GATE_H):
+        img = img.resize((GATE_W, GATE_H), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    billed = (resp.get("usage") or {}).get("cost_usd")
+    result = {"source": "ai", "model": MARTLLM_MODEL, "query": prompt, "cue": cue,
+              "line": chosen, "cost_usd": billed if billed is not None else cost,
+              "generated_size": f"{w}x{h}"}
+    return result, buf.getvalue()
+
+
 def save(slug: str, result: dict, data: bytes) -> pathlib.Path:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dest = OUT_DIR / f"{slug}.jpg"
@@ -430,9 +593,14 @@ def save(slug: str, result: dict, data: bytes) -> pathlib.Path:
     tmp.replace(dest)
     data = payload
     if result.get("source") == "ai":
+        spend = (f"${result['cost_usd']:.5f}" if result.get("cost_usd") is not None
+                 else f"{result.get('neurons', 0):.1f} neurons")
+        cue = result.get("cue") or "no Australian element (still-life or prop)"
+        style = result.get("line")
+        style_bit = f"style line `{style}` · " if style else ""
         credit = (f"- `{slug}.jpg` — generated, not photographed · model `{result['model']}` · "
                   f"prompt sha256 `{hashlib.sha256(result['query'].encode()).hexdigest()[:12]}` · "
-                  f"{result.get('neurons', 0):.1f} neurons · passes the OCR/duplicate gates\n")
+                  f"{style_bit}{spend} · Australian element: {cue} · passes the OCR/duplicate gates\n")
     else:
         credit = (
             f"- `{slug}.jpg` — photo by [{result['user']['name']}]({result['user']['links']['html']}) "
@@ -454,8 +622,13 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--model", choices=["klein", "schnell"], default="klein",
                     help="klein = FLUX.2 native 16:9 (default); schnell = cheaper fallback")
-    ap.add_argument("--source", choices=["flux", "stock"], default="flux",
-                    help="flux = Workers AI (free allocation); stock = Unsplash")
+    ap.add_argument("--source", choices=["flux", "stock", "martllm"], default="martllm",
+                    help="martllm = openai/gpt-image-2-6-flare, the model of record "
+                         "(quoted first, 1536x1024 cropped to the gate); flux = Workers AI "
+                         "free allocation, the fallback; stock = Unsplash")
+    ap.add_argument("--line", choices=list(STYLE_LINES), default=None,
+                    help="style line for this article; omit to derive it from the slug. "
+                         "One line per article — never mix cues from two")
     args = ap.parse_args()
 
     query = args.query or BRIEFS.get(args.slug, "")
@@ -464,6 +637,30 @@ def main() -> int:
         return 2
     print(f"{args.slug}  <-  '{query}'  [{args.source}]")
     known = existing_hashes()
+
+    if args.source == "martllm":
+        try:
+            result, data = martllm_generate(query, args.slug, args.line)
+        except (RuntimeError, urllib.error.URLError) as err:
+            print(f"  not generated: {err}")
+            return 3
+        ok, why, meta = judge(result, data)
+        if not ok:
+            print(f"  rejected: {why}")
+            return 1
+        clash = [(n, hamming(meta["dhash"], hv)) for n, hv in known.items()]
+        close = [(n, d) for n, d in clash if d < 8]
+        if close:
+            print(f"  rejected: near-duplicate of {close[0][0]} (hamming {close[0][1]})")
+            return 1
+        print(f"  accepted: {why}  ·  Australian element: {result['cue']}")
+        if args.dry_run:
+            print(f"  dry run: would save {len(data)//1024} KB")
+            return 0
+        dest = save(args.slug, result, data)
+        print(f"  saved {dest.relative_to(ROOT)} ({len(data)//1024} KB) · "
+              f"cost ${result['cost_usd']:.5f}")
+        return 0
 
     if args.source == "flux":
         try:
