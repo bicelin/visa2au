@@ -68,7 +68,7 @@ L’excellence dans chaque aspect de notre travail — de la préparation des do
 
 ### Compréhension multiculturelle
 
-Notre équipe parle anglais et russe et travaille avec des clients d’horizons divers. Nous comprenons les défis des migrants — et offrons un service culturellement sensible.
+Notre équipe parle anglais, russe, ukrainien et tagalog (filipino) et travaille avec des clients d’horizons divers. Nous comprenons les défis des migrants — et offrons un service culturellement sensible.
 
 ## À propos de Visa2AU
 

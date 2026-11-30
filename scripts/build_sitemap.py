@@ -29,6 +29,11 @@ def file_url(path: str) -> str | None:
         return None
     if rel in ("ru.html", "fr.html"):  # redirect stubs; canonical is /ru/ or /fr/
         return None
+    # Search-engine ownership proof files are not pages: advertising one asks a
+    # crawler to index a bare token, which Google answered as a Soft 404
+    # (/yandex_5cbba7beb82afe58). They stay deployed, they just leave the sitemap.
+    if re.match(r"^(yandex_|google)[0-9a-z]+\.html$", os.path.basename(rel), re.I):
+        return None
     if rel == "index.html":
         return SITE + "/"
     if rel.endswith("index.html"):

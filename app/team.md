@@ -68,7 +68,7 @@ Excellence in every aspect of our work — from document preparation to communic
 
 ### Multicultural understanding
 
-Our team speaks English and Russian and works with clients from diverse backgrounds. We understand the challenges migrants face — and provide culturally sensitive service.
+Our team speaks English, Russian, Ukrainian and Tagalog (Filipino) and works with clients from diverse backgrounds. We understand the challenges migrants face — and provide culturally sensitive service.
 
 ## About Visa2AU
 
