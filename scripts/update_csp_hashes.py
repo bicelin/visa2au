@@ -216,6 +216,18 @@ export const onRequest: PagesFunction = async ({ request, next }) => {
 
   // Answers before any page logic; the route is noindexed and unlinked.
   if (url.pathname === "/internal") return internalFlag(url);
+
+  // The customer portal lives on its own host (visa2au.mmportal.cloud), so an old
+  // bookmark or an email link aimed at visa2.au/my/... lands on a 404 - and those
+  // 404s reach analytics as page views whose largest element is the decorative 404
+  // motif, which reads as an LCP problem. Send them to the portal, path and query
+  // intact; verified that the portal answers /my/orders/875 and /my/invoices/7334.
+  if (url.pathname === "/my" || url.pathname.startsWith("/my/")) {
+    return Response.redirect(
+      `https://visa2au.mmportal.cloud${url.pathname}${url.search}`,
+      301,
+    );
+  }
   const host = url.hostname;
   // Staging / preview deployments must never be indexed — they otherwise
   // compete with the production domain and split ranking signals.
