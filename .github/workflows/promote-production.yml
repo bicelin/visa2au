@@ -6,6 +6,13 @@ name: Promote main to production
 on:
   push:
     branches: [main]
+  # A commit pushed by a workflow with the default GITHUB_TOKEN does NOT trigger
+  # further `push` workflows. The blog rebuild commits generated pages back to main
+  # that way, so without this trigger production stayed on the pre-rebuild tree:
+  # the new post's pages and images 404'd live while main was correct.
+  workflow_run:
+    workflows: ["Build blog from CMS sources"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -18,9 +25,14 @@ concurrency:
 jobs:
   promote:
     runs-on: ubuntu-latest
+    # Only promote after a successful rebuild: a failed build must not ship.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
       - name: Refuse to overwrite divergent production history
         run: |
