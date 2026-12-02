@@ -48,7 +48,7 @@
   var ticker = null, turnText = '', lastAudioAt = 0;
   /* Counters a phone screenshot can reach: "it doesn't hear me" becomes
      "no capture" vs "the gate never opened" at a glance. */
-  var stats = window.__v2auVoiceStats = { frames: 0, micFrames: 0, speaking: false, closeCode: 0, lastEvent: '' };
+  var stats = window.__v2auVoiceStats = { frames: 0, micFrames: 0, spFired: 0, ctxState: '', speaking: false, muted: false, closeCode: 0, lastEvent: '' };
   /* Capture arrives in ~4096-sample blocks (~1365 samples at 16 kHz), while the
      ticker may send only 320 per 20 ms. Keeping one "latest frame" threw away
      76% of every block and repeated the rest, which is unintelligible speech.
@@ -355,9 +355,13 @@
       mediaStream = stream;
       if (!ctx) return;
       if (!ctx.createScriptProcessor) { stop(T().fail); return; }
+      try { if (ctx.state === 'suspended') ctx.resume(); } catch (e) {}
+      stats.ctxState = ctx.state;
       var src = ctx.createMediaStreamSource(stream);
       sp = ctx.createScriptProcessor(1024, 1, 1);
       sp.onaudioprocess = function (e) {
+        stats.spFired++;
+        stats.ctxState = ctx ? ctx.state : 'gone';
         if (!active) return;
         // Always capture, so the queue has audio even while the gate is closed.
         pushPcm(toPcm16(downsample(e.inputBuffer.getChannelData(0), ctx.sampleRate, IN_RATE)));
@@ -367,11 +371,17 @@
          fires — the caller's audio is never captured and the agent hears nothing.
          A MediaStreamAudioDestination never reaches the speakers, so there is no
          echo either. */
-      var sink = ctx.createMediaStreamDestination
-        ? ctx.createMediaStreamDestination()
-        : (function () { var g = ctx.createGain(); g.gain.value = 0; g.connect(ctx.destination); return g; })();
+      /* Pull the processor TWO ways. A node whose output goes only to a silent
+         branch may never be processed, and then onaudioprocess never fires and
+         nothing is captured. One branch is a real MediaStream destination (never
+         reaches the speakers), the other a gain of 0 into the output device —
+         neither is audible, so there is no echo. */
       src.connect(sp);
-      sp.connect(sink);
+      try { sp.connect(ctx.createMediaStreamDestination()); } catch (e) {}
+      var g = ctx.createGain();
+      g.gain.value = 0;
+      g.connect(ctx.destination);
+      sp.connect(g);
 
     }).catch(function (err) {
       var t = T(), name = (err && err.name) || '', msg;
@@ -454,7 +464,7 @@
       var audio = frame ? b64(frame.buffer) : silence;
       stats.frames++;
       if (frame) stats.micFrames++;
-      stats.speaking = speaking;
+      stats.speaking = speaking; stats.muted = muted; stats.ctxState = ctx ? ctx.state : 'gone';
       ws.send(JSON.stringify({ type: 'audio_chunk', audio: audio }));
     }, TICK);
   }
