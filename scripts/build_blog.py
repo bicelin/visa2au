@@ -230,7 +230,44 @@ def render_markdown(md):
                 + rows
                 + "\n</tbody></table>"
             )
+        elif len(lines) == 1 and re.match(
+            r'^!\[(.+?)\]\((\S+?)(?:\s+"(.+?)")?\)$', block
+        ):
+            m = re.match(r'^!\[(.+?)\]\((\S+?)(?:\s+"(.+?)")?\)$', block)
+            alt, src, caption = m.group(1), m.group(2), m.group(3)
+            w, h = img_size("app" + src) if src.startswith("/") else (0, 0)
+            dims = f' width="{w}" height="{h}"' if w and h else ""
+            if src.endswith(".svg"):
+                # Vector diagrams are served as-is: the CDN resizer cannot transform SVG.
+                tag = (f'<img src="{html.escape(src, quote=True)}" '
+                       f'alt="{html.escape(alt, quote=True)}" '
+                       f'loading="lazy" decoding="async"{dims}>')
+            else:
+                path = src.lstrip("/")
+                srcset = ", ".join(f"{cdn_img(path, x)} {x}w" for x in CARD_WIDTHS)
+                tag = (f'<img src="{cdn_img(path, 1024)}" srcset="{srcset}" '
+                       f'sizes="{HERO_SIZES}" alt="{html.escape(alt, quote=True)}" '
+                       f'loading="lazy" decoding="async"{dims}>')
+            cap = (
+                f"<figcaption>{render_inline(caption)}</figcaption>"
+                if caption else ""
+            )
+            # Styling lives in blog_template.html (.post-figure), not inline: a
+            # diagram keeps its labels legible on a phone by scrolling inside its
+            # own frame instead of shrinking to fit a 390 px column.
+            out.append(
+                '<figure class="post-figure">'
+                f'<div class="post-figure__frame">{tag}</div>{cap}</figure>'
+            )
         else:
+            # A block that begins like a figure but matches nothing is a typo
+            # (an `alt|path`, a stray bracket): rendering it as a paragraph ships
+            # a literal "![…" into the page. Fail the build instead.
+            if block.startswith("!["):
+                raise ValueError(
+                    "malformed figure block, expected ![alt](/path \"caption\"): "
+                    + block[:140]
+                )
             inner = "\n".join(render_inline(l) for l in lines)
             out.append(f"<p>{inner}</p>")
     return "\n".join(out)
@@ -247,6 +284,11 @@ def img_size(path):
         data = f.read(200000)
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    head = data[:4000].decode("utf-8", "replace")
+    if "<svg" in head:
+        vb = re.search(r'viewBox="\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*"', head)
+        if vb:
+            return int(float(vb.group(1))), int(float(vb.group(2)))
     i = 2
     while i < len(data) - 9:
         if data[i] != 0xFF:

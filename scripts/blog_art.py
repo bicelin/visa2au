@@ -12,6 +12,13 @@ no "image of", no repeated headline.
 """
 
 ALT: dict[str, dict[str, str]] = {
+    # WHV 462 Philippines ballot. Frame: two young people, a Manila street and a
+    # jeepney. It must not imply a real client or a real grant.
+    "imgs/blog/philippines-whv-462-ballot-2026-27.jpg": {
+        "en": "Two young Filipinos checking a phone on a Manila street, a jeepney behind them",
+        "ru": "Двое молодых филиппинцев смотрят в телефон на улице Манилы, позади джипни",
+        "fr": "Deux jeunes Philippins consultent un téléphone dans une rue de Manille, un jeepney derrière eux",
+    },
     "imgs/blog-employer.jpg": {
         "en": "Business people meeting around a boardroom table above Sydney Harbour",
         "ru": "Деловая встреча за столом в офисе над Сиднейской бухтой",
