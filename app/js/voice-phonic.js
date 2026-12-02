@@ -45,7 +45,10 @@
   var ws = null, active = false, connecting = false, stopping = false, muted = false;
   var ctx = null, micPromise = null, mediaStream = null, sp = null;
   var nextPlayTime = 0, playing = [], speaking = false, speechEndAt = 0;
-  var ticker = null, turnText = '';
+  var ticker = null, turnText = '', lastAudioAt = 0;
+  /* Counters a phone screenshot can reach: "it doesn't hear me" becomes
+     "no capture" vs "the gate never opened" at a glance. */
+  var stats = window.__v2auVoiceStats = { frames: 0, micFrames: 0, speaking: false, closeCode: 0, lastEvent: '' };
   /* Capture arrives in ~4096-sample blocks (~1365 samples at 16 kHz), while the
      ticker may send only 320 per 20 ms. Keeping one "latest frame" threw away
      76% of every block and repeated the rest, which is unintelligible speech.
@@ -409,9 +412,24 @@
   }
 
   /* Half-duplex gate: WebAudio playback gives no echo reference, so the agent
-     would hear itself through our microphone and interrupt itself. */
+     would hear itself through our microphone and interrupt itself.
+     Judge it on the PLAYBACK TIMELINE, not only on start/finish events: the
+     server does not always emit assistant_finished_speaking, and a latched
+     `speaking` flag made every frame silence for the rest of the call — which
+     reads exactly as "the mic is not picking up". */
+  function speakingNow() {
+    if (playing.length === 0) { speaking = false; return false; }
+    if (!ctx) { speaking = false; return false; }
+    if (ctx.currentTime <= nextPlayTime + 0.15) return true;
+    // The audio timeline is already in the past: nothing is audible any more.
+    speaking = false;
+    return false;
+  }
+
   function gateOpen() {
-    return !muted && playing.length === 0 && !speaking && (Date.now() - speechEndAt) > 350;
+    if (muted) return false;
+    if (speakingNow()) return false;
+    return (Date.now() - speechEndAt) > 350;
   }
 
   /* RULE 1: audio must never stop, or the server closes 4506 after 60 s. Every
@@ -424,6 +442,9 @@
       if (!ws || ws.readyState !== 1 || !active) return;
       var frame = gateOpen() ? takeFrame() : null;
       var audio = frame ? b64(frame.buffer) : silence;
+      stats.frames++;
+      if (frame) stats.micFrames++;
+      stats.speaking = speaking;
       ws.send(JSON.stringify({ type: 'audio_chunk', audio: audio }));
     }, TICK);
   }
@@ -514,6 +535,8 @@
         var ev;
         try { ev = JSON.parse(m.data); } catch (e) { return; }
         var t = ev.type;
+        stats.lastEvent = t;
+        if (t === 'audio_chunk' && ev.audio) lastAudioAt = Date.now();
         if (t === 'ready_to_start_conversation') {
           active = true; connecting = false;
           orbState('is-listening');
@@ -526,7 +549,7 @@
           if (ev.audio) playPcm(ev.audio);
           if (ev.text) turnText += ev.text;
         } else if (t === 'assistant_started_speaking') {
-          speaking = true;
+          speaking = true; stats.speaking = true;
         } else if (t === 'assistant_finished_speaking') {
           speaking = false; speechEndAt = Date.now();
           var said = (turnText || '').trim();
@@ -557,6 +580,7 @@
       ws.onclose = function (e) {
         if (stopping) { stopping = false; return; }
         var code = (e && e.code) || 0, t = T(), msg;
+        stats.closeCode = code;
         if (code === 4505) msg = t.ended;                                        // normal cap
         else if (code === 4506) msg = t.timeout;                                  // no input
         else if (code === 4800) msg = t.expired;                                  // session gone
