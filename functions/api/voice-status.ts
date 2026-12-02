@@ -1,7 +1,8 @@
 // GET /api/voice-status — provider-neutral voice lane config for the website.
 //
 // ONE server-side flag decides which vendor the site talks to:
-//     VOICE_PROVIDER = el-v4 | cartesia | livekit | pipecat-v4   (default: el-v4)
+//     VOICE_PROVIDER = phonic | el-v4 | cartesia | livekit | pipecat-v4
+//                                                       (default: el-v4)
 // and VOICE_ASSISTANT_ENABLED=false is the kill switch (hides the section and
 // never loads a widget).
 //
@@ -25,6 +26,9 @@ interface Env {
   CARTESIA_AGENT_FR?: string;
   // One LiveKit room serves every language, so there is a single agent name.
   LIVEKIT_AGENT_NAME?: string;
+  // One Phonic agent serves every locale (languages + multilingual_mode:auto),
+  // so the single agent name maps to every language key.
+  PHONIC_AGENT?: string;
 }
 
 // adapter file + token endpoint + public label per lane (mirrors voice/lanes.json)
@@ -32,6 +36,13 @@ const LANES: Record<
   string,
   { adapter: string; token: string; label: string; env: (env: Env) => Record<string, string | undefined> }
 > = {
+  phonic: {
+    adapter: "/js/voice-phonic.js",
+    token: "/api/voice-phonic-token",
+    label: "Phonic (speech-to-speech)",
+    // one agent, three locales — the status payload repeats the same name
+    env: (env) => ({ en: env.PHONIC_AGENT, ru: env.PHONIC_AGENT, fr: env.PHONIC_AGENT }),
+  },
   "el-v4": {
     adapter: "/js/voice-el.js",
     token: "/api/voice-el-token",

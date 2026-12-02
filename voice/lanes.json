@@ -5,6 +5,7 @@
   "switch": {
     "env": "VOICE_PROVIDER",
     "values": [
+      "phonic",
       "el-v4",
       "cartesia",
       "livekit",
@@ -12,17 +13,34 @@
     ],
     "default": "el-v4",
     "kill_switch": "VOICE_ASSISTANT_ENABLED=false",
-    "resolution": "functions/api/voice-config.ts reads VOICE_PROVIDER and returns {provider, agents{en,ru,fr}, tokenEndpoint}. The page loads /js/voice.js (cartesia), /js/voice-el.js (el-v4) or /js/voice-pipecat.js (pipecat-v4). Unknown/absent -> default lane.",
+    "resolution": "functions/api/voice-config.ts reads VOICE_PROVIDER and returns {provider, agents{en,ru,fr}, tokenEndpoint}. The page loads /js/voice-phonic.js (phonic), /js/voice.js (cartesia), /js/voice-el.js (el-v4) or /js/voice-pipecat.js (pipecat-v4). Unknown/absent -> default lane.",
     "note": "user-chosen order 2026-10-12: 1 ElevenLabs v4 Turbo, 2 Cartesia (live/incumbent), 3 LiveKit, 4 Pipecat"
   },
   "lanes": [
+    {
+      "id": "phonic",
+      "ordinal": 0,
+      "provider": "phonic",
+      "engine": "phonic-1.1",
+      "label": "Phonic (speech-to-speech)",
+      "status": "LIVE 2026-12-02 \u2014 one agent (starter-agent, en/ru/fr, multilingual auto, 360 s cap) in project main; session tokens minted by /api/voice-phonic-token. Verified headlessly: ready in 1.2 s, opener audio 80 KB, zero errors.",
+      "adapter": "/js/voice-phonic.js",
+      "token_endpoint": "/api/voice-phonic-token",
+      "contract": "wss://api.phonic.ai/v1/sts/ws?session_token=\u2026 ; config{agent,project,input_format:pcm_16000,output_format:pcm_24000,generate_welcome_message:false,welcome_message(localized)} ; 20 ms audio_chunk ticker (silence when gated); mute is silence, never a pause (4506 after 60 s of no input); assistant_ended_conversation does not close the socket \u2014 play out then close 1000",
+      "env": [
+        "PHONIC_API_KEY",
+        "PHONIC_AGENT",
+        "PHONIC_PROJECT"
+      ],
+      "notes": "Never mint with conversation_ids (that scopes the token to observing). One agent serves en/ru/fr, so the status payload repeats the same name per locale."
+    },
     {
       "id": "el-v4",
       "ordinal": 1,
       "provider": "elevenlabs",
       "engine": "eleven_v4_turbo",
       "label": "ElevenLabs Agents (Eleven v4 Turbo)",
-      "status": "PROVISIONED 2026-10-12 — KB + tool + webhook + 3 agents live in the global workspace (voice must be switched to Starter to unlock the library voices)",
+      "status": "PROVISIONED 2026-10-12 \u2014 KB + tool + webhook + 3 agents live in the global workspace (voice must be switched to Starter to unlock the library voices)",
       "voice_provider": "ElevenLabs Agents Platform (hosted)",
       "transport": "WebSocket via signed URL minted server-side (single-use, 15 min)",
       "token_endpoint": "/api/voice-el-token",
@@ -73,7 +91,7 @@
         }
       },
       "assets": {
-        "knowledge_base": "ElevenLabs KB folders v2au-secretary-{en,ru,fr} — 142 site docs (en 48 / ru 47 / fr 47) uploaded from kb/manifest.json; folders g69MgBJWP3yihSpcM8yU, Fzl26OD0n2KyUanf7ghq, 3DX1EwR8yQ0lilboh0Cr",
+        "knowledge_base": "ElevenLabs KB folders v2au-secretary-{en,ru,fr} \u2014 142 site docs (en 48 / ru 47 / fr 47) uploaded from kb/manifest.json; folders g69MgBJWP3yihSpcM8yU, Fzl26OD0n2KyUanf7ghq, 3DX1EwR8yQ0lilboh0Cr",
         "transcript_webhook": "workspace webhook 77b3116dd2ee44ceb88b3483967cbadb (HMAC) -> /api/voice-webhook, post_call_transcription",
         "tool": "tool_4901m4r209yjec5a2ynwbv2gxjhr (record_v2au_enquiry -> {host}/api/voice-lead, X-V2AU-Secret)",
         "data_collection": "12 fields incl. urgency, is_employer, consultation_ready (post-call analysis)"
@@ -84,7 +102,7 @@
         "retention_days": 180,
         "delete_transcript_and_pii": true,
         "delete_audio": true,
-        "note": "client PII in transcripts — retention bounded, PII stripped on retention"
+        "note": "client PII in transcripts \u2014 retention bounded, PII stripped on retention"
       }
     },
     {
@@ -117,7 +135,7 @@
           "name": "Sergei (RU male)"
         },
         "fr": {
-          "name": "Inès (FR female)"
+          "name": "In\u00e8s (FR female)"
         }
       },
       "assets": {
