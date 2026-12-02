@@ -248,13 +248,20 @@ def render_markdown(md):
                 tag = (f'<img src="{cdn_img(path, 1024)}" srcset="{srcset}" '
                        f'sizes="{HERO_SIZES}" alt="{html.escape(alt, quote=True)}" '
                        f'loading="lazy" decoding="async"{dims}>')
+            # The raster is 2x and the page scales it to the column, so on a
+            # phone the dense diagrams land near 50% with 7 px labels. Link the
+            # image to its own file: one tap opens the full-size PNG, where the
+            # browser's zoom and pinch act on the image, not on the whole page.
+            if src.lower().endswith(".png"):
+                tag = (
+                    f'<a class="post-figure__open" href="{html.escape(src, quote=True)}"'
+                    f' target="_blank" rel="noopener">{tag}</a>'
+                )
             cap = (
                 f"<figcaption>{render_inline(caption)}</figcaption>"
                 if caption else ""
             )
-            # Styling lives in blog_template.html (.post-figure), not inline: a
-            # diagram keeps its labels legible on a phone by scrolling inside its
-            # own frame instead of shrinking to fit a 390 px column.
+            # Styling lives in blog_template.html (.post-figure), not inline.
             out.append(
                 '<figure class="post-figure">'
                 f'<div class="post-figure__frame">{tag}</div>{cap}</figure>'

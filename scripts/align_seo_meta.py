@@ -435,8 +435,14 @@ def main() -> None:
         #     need for 'unsafe-hashes' in the CSP — Lighthouse flags it as dangerous)
         if "onclick=\"window.__loadVoice(); this.remove();\"" in html:
             html = html.replace('<button onclick="window.__loadVoice(); this.remove();"', '<button id="voice-fab"')
+            # The button must survive a failed call: the old handler removed it on
+            # first click, so once the agent refused the connection the widget was
+            # gone for good until a reload. Keep it, and let a second click retry
+            # (the adapter's start() is guarded against double connects).
             VOICE_BIND = ('<script id="v2au-voice-bind">(function(){var f=document.getElementById("voice-fab");'
-                          'if(f)f.addEventListener("click",function(){window.__loadVoice();this.remove();});})();</script>')
+                          'if(!f)return;f.addEventListener("click",function(){'
+                          'if(window.__v2auVoiceBooted){if(window.__v2auVoiceStart)window.__v2auVoiceStart();return;}'
+                          'window.__loadVoice();});})();</script>')
             if "v2au-voice-bind" not in html:
                 html = html.replace("</body>", VOICE_BIND + "</body>", 1)
 
