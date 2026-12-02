@@ -185,8 +185,10 @@
     els.msg = $('v2au-voice-msg'); els.log = $('v2au-voice-log');
     els.retry = $('v2au-voice-retry'); els.orb = $('v2au-voice-orb');
     els.mute = $('v2au-voice-mute');
-    $('v2au-voice-close').addEventListener('click', function () { stop(null); });
-    $('v2au-voice-end').addEventListener('click', function () { stop(null); });
+    // A user-initiated close must close the PANEL too: leaving it on screen read
+    // as "the window will not close".
+    $('v2au-voice-close').addEventListener('click', function () { stop(null, true); });
+    $('v2au-voice-end').addEventListener('click', function () { stop(null, true); });
     els.mute.addEventListener('click', toggleMute);
     if (els.retry) els.retry.addEventListener('click', function () { els.retry.hidden = true; start(); });
   }
@@ -352,6 +354,7 @@
     micPromise.then(function (stream) {
       mediaStream = stream;
       if (!ctx) return;
+      if (!ctx.createScriptProcessor) { stop(T().fail); return; }
       var src = ctx.createMediaStreamSource(stream);
       sp = ctx.createScriptProcessor(1024, 1, 1);
       sp.onaudioprocess = function (e) {
@@ -359,10 +362,17 @@
         // Always capture, so the queue has audio even while the gate is closed.
         pushPcm(toPcm16(downsample(e.inputBuffer.getChannelData(0), ctx.sampleRate, IN_RATE)));
       };
-      var sink = ctx.createGain();
-      sink.gain.value = 0;
-      sink.connect(ctx.destination);
-      src.connect(sp); sp.connect(sink);
+      /* Pull the processor through a REAL destination node: a chain whose output
+         is silent (gain 0) may never be processed, and then onaudioprocess never
+         fires — the caller's audio is never captured and the agent hears nothing.
+         A MediaStreamAudioDestination never reaches the speakers, so there is no
+         echo either. */
+      var sink = ctx.createMediaStreamDestination
+        ? ctx.createMediaStreamDestination()
+        : (function () { var g = ctx.createGain(); g.gain.value = 0; g.connect(ctx.destination); return g; })();
+      src.connect(sp);
+      sp.connect(sink);
+
     }).catch(function (err) {
       var t = T(), name = (err && err.name) || '', msg;
       if (err && err.message === 'insecure') msg = t.insecure;
@@ -567,7 +577,7 @@
           // The server does not close the socket: play out, then close politely.
           var left = Math.max(0, nextPlayTime - (ctx ? ctx.currentTime : 0));
           say(T().ended, true);
-          setTimeout(function () { stop(null); }, Math.min(9000, Math.round(left * 1000) + 800));
+          setTimeout(function () { stop(null, true); }, Math.min(9000, Math.round(left * 1000) + 800));
         } else if (t === 'error') {
           var msg = ((ev.error || {}).message) || ev.message || 'unknown';
           say('Error: ' + msg, true);
@@ -599,7 +609,7 @@
     });
   }
 
-  function stop(msg) {
+  function stop(msg, closePanel) {
     var was = active || connecting;
     active = false; connecting = false; stopping = !!ws;
     stopTicker();
@@ -611,11 +621,16 @@
     speaking = false; turnText = '';
     try { if (ws) ws.close(1000); } catch (e) {}
     ws = null;
+    if (closePanel) {
+      if (els.panel) { try { els.panel.remove(); } catch (e) {} }
+      els = {};
+      return;
+    }
     if (msg) say(msg, true);
     else if (was && els.msg) say(T().ended, true);
     if (els.retry && msg) els.retry.hidden = false;
   }
 
   window.__v2auVoiceStart = start;
-  window.__v2auVoiceStop = function () { stop(null); };
+  window.__v2auVoiceStop = function () { stop(null, true); };
 })();
