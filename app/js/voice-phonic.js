@@ -45,7 +45,12 @@
   var ws = null, active = false, connecting = false, stopping = false, muted = false;
   var ctx = null, micPromise = null, mediaStream = null, sp = null;
   var nextPlayTime = 0, playing = [], speaking = false, speechEndAt = 0;
-  var ticker = null, micFrame = null, turnText = '';
+  var ticker = null, turnText = '';
+  /* Capture arrives in ~4096-sample blocks (~1365 samples at 16 kHz), while the
+     ticker may send only 320 per 20 ms. Keeping one "latest frame" threw away
+     76% of every block and repeated the rest, which is unintelligible speech.
+     Queue every sample and hand the ticker exactly 320 at a time. */
+  var micBuf = new Int16Array(IN_RATE * 2), micLen = 0;
   var PH_AGENT = '', PH_PROJECT = 'main', CALL_LANG = 'en';
   var els = {}, TOKEN_ENDPOINT = '/api/voice-phonic-token', STATUS = null;
 
@@ -311,6 +316,32 @@
     return pcm;
   }
 
+  function pushPcm(pcm) {
+    if (!pcm || !pcm.length) return;
+    if (micLen + pcm.length > micBuf.length) {
+      var grown = new Int16Array(Math.max(micBuf.length * 2, micLen + pcm.length));
+      grown.set(micBuf.subarray(0, micLen));
+      micBuf = grown;
+    }
+    micBuf.set(pcm, micLen);
+    micLen += pcm.length;
+    // Cap at 2 s: if the ticker ever stalls, drop the oldest rather than grow.
+    if (micLen > IN_RATE * 2) {
+      var drop = micLen - IN_RATE * 2;
+      micBuf.copyWithin(0, drop, micLen);
+      micLen -= drop;
+    }
+  }
+
+  function takeFrame() {
+    if (micLen < FRAME) return null;
+    var f = new Int16Array(FRAME);
+    f.set(micBuf.subarray(0, FRAME));
+    micBuf.copyWithin(0, FRAME, micLen);
+    micLen -= FRAME;
+    return f;
+  }
+
   /* The graph is wired only after ready_to_start_conversation, but the stream is
      requested in the click: iOS refuses getUserMedia outside a user gesture. */
   function attachMic() {
@@ -319,11 +350,11 @@
       mediaStream = stream;
       if (!ctx) return;
       var src = ctx.createMediaStreamSource(stream);
-      sp = ctx.createScriptProcessor(4096, 1, 1);
+      sp = ctx.createScriptProcessor(1024, 1, 1);
       sp.onaudioprocess = function (e) {
         if (!active) return;
-        // Always capture, so the ticker has a fresh frame even while gated.
-        micFrame = toPcm16(downsample(e.inputBuffer.getChannelData(0), ctx.sampleRate, IN_RATE));
+        // Always capture, so the queue has audio even while the gate is closed.
+        pushPcm(toPcm16(downsample(e.inputBuffer.getChannelData(0), ctx.sampleRate, IN_RATE)));
       };
       var sink = ctx.createGain();
       sink.gain.value = 0;
@@ -391,12 +422,8 @@
     var silence = b64(new Int16Array(FRAME).buffer);
     ticker = setInterval(function () {
       if (!ws || ws.readyState !== 1 || !active) return;
-      var audio = silence;
-      if (gateOpen() && micFrame && micFrame.length) {
-        var out = new Int16Array(FRAME);
-        out.set(micFrame.subarray(0, Math.min(micFrame.length, FRAME)));
-        audio = b64(out.buffer);
-      }
+      var frame = gateOpen() ? takeFrame() : null;
+      var audio = frame ? b64(frame.buffer) : silence;
       ws.send(JSON.stringify({ type: 'audio_chunk', audio: audio }));
     }, TICK);
   }
@@ -555,7 +582,7 @@
     try { if (sp) sp.disconnect(); } catch (e) {}
     try { if (mediaStream) mediaStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     try { if (ctx) ctx.close(); } catch (e) {}
-    ctx = null; sp = null; mediaStream = null; micPromise = null; micFrame = null;
+    ctx = null; sp = null; mediaStream = null; micPromise = null; micLen = 0;
     clearPlayback();
     speaking = false; turnText = '';
     try { if (ws) ws.close(1000); } catch (e) {}

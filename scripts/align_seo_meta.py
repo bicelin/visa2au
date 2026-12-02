@@ -451,6 +451,27 @@ def main() -> None:
         else:
             html = html.replace("</body>", VOICE_BIND + "</body>", 1)
 
+        # 14b) The floating launcher sits on top of the footer, where it covers
+        #      footer links. Fade it while the footer's rect actually overlaps the
+        #      button's rect, and restore it on scroll — an IntersectionObserver
+        #      threshold fires immediately on any page short enough to show the
+        #      footer at load, which made the button look missing. REPLACE an
+        #      existing script in place, or a page keeps the older version forever.
+        FAB_FADE = ('<script id="v2au-fab-footer">(function(){var f=document.getElementById("voice-fab");'
+                    'if(!f)return;var ft=document.querySelector("footer");if(!ft)return;'
+                    'function chk(){var a=f.getBoundingClientRect(),b=ft.getBoundingClientRect();'
+                    'var hit=!(b.left>a.right||b.right<a.left||b.top>a.bottom||b.bottom<a.top);'
+                    'f.style.transition="opacity .18s ease";f.style.opacity=hit?"0":"";'
+                    'f.style.pointerEvents=hit?"none":"";f.setAttribute("aria-hidden",hit?"true":"false");}'
+                    'addEventListener("scroll",chk,{passive:true});addEventListener("resize",chk);chk();})();</script>')
+        fmark = '<script id="v2au-fab-footer">'
+        if fmark in html:
+            fa = html.find(fmark)
+            fb = html.find("</script>", fa)
+            html = html[:fa] + FAB_FADE + html[fb + 9:]
+        else:
+            html = html.replace("</body>", FAB_FADE + "</body>", 1)
+
         # 15) WCAG AA colour contrast: `dark:text-slate-400` on `bg-navy-950` sections
         #     fails at 3.90:1 (need 4.5:1). `dark:text-slate-300` yields 9.21:1 on the
         #     same background and stays decorative on light sections. Idempotent.
