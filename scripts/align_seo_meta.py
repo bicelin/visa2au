@@ -431,20 +431,25 @@ def main() -> None:
         if "v2au-failopen" not in html and "<head>" in html:
             html = html.replace("<head>", "<head>\n" + FAILOPEN, 1)
 
-        # 14) replace inline voice-button onclick with a JS-bound click (removes the
-        #     need for 'unsafe-hashes' in the CSP — Lighthouse flags it as dangerous)
-        if "onclick=\"window.__loadVoice(); this.remove();\"" in html:
-            html = html.replace('<button onclick="window.__loadVoice(); this.remove();"', '<button id="voice-fab"')
-            # The button must survive a failed call: the old handler removed it on
-            # first click, so once the agent refused the connection the widget was
-            # gone for good until a reload. Keep it, and let a second click retry
-            # (the adapter's start() is guarded against double connects).
-            VOICE_BIND = ('<script id="v2au-voice-bind">(function(){var f=document.getElementById("voice-fab");'
-                          'if(!f)return;f.addEventListener("click",function(){'
-                          'if(window.__v2auVoiceBooted){if(window.__v2auVoiceStart)window.__v2auVoiceStart();return;}'
-                          'window.__loadVoice();});})();</script>')
-            if "v2au-voice-bind" not in html:
-                html = html.replace("</body>", VOICE_BIND + "</body>", 1)
+        # 14) bind the launcher click (no inline handler, so the CSP needs no
+        #     'unsafe-hashes'). The button must survive a failed call: the first
+        #     version removed it on click, so when the agent refused the connection
+        #     the widget was gone for good until a reload. Keep it, and let a second
+        #     click retry (the adapter's start() is guarded against double connects).
+        #     This REPLACES an existing bind script: an `if absent` injection left
+        #     pages carrying the old self-removing handler forever.
+        VOICE_BIND = ('<script id="v2au-voice-bind">(function(){var f=document.getElementById("voice-fab");'
+                      'if(!f)return;f.addEventListener("click",function(){'
+                      'if(window.__v2auVoiceBooted){if(window.__v2auVoiceStart)window.__v2auVoiceStart();return;}'
+                      'window.__loadVoice();});})();</script>')
+        html = html.replace('<button onclick="window.__loadVoice(); this.remove();"', '<button id="voice-fab"')
+        marker = '<script id="v2au-voice-bind">'
+        if marker in html:
+            a = html.find(marker)
+            b = html.find("</script>", a)
+            html = html[:a] + VOICE_BIND + html[b + 9:]
+        else:
+            html = html.replace("</body>", VOICE_BIND + "</body>", 1)
 
         # 15) WCAG AA colour contrast: `dark:text-slate-400` on `bg-navy-950` sections
         #     fails at 3.90:1 (need 4.5:1). `dark:text-slate-300` yields 9.21:1 on the
