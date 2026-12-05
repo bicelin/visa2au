@@ -47,7 +47,7 @@ def is_noindex(path: str) -> bool:
     """A page declaring noindex must NOT be advertised in the sitemap — asking a
     crawler to fetch a URL while telling it not to index it is contradictory.
     Covers internal/dev pages (e.g. app/agoda/) that ship with the site."""
-    head = open(path, encoding="utf-8", errors="ignore").read(4000)
+    head = open(path, encoding="utf-8", errors="ignore").read()
     return bool(re.search(r'<meta name="robots" content="[^"]*noindex', head, re.I))
 
 
