@@ -1,0 +1,35 @@
+{
+ "version": 1,
+ "decided": "2026-12-06",
+ "primary": "sydney-ferry",
+ "variants": [
+  {
+   "id": "sydney-ferry",
+   "grade": "A · primary",
+   "image": "/imgs/hero-v2-a-sydney-summer.jpg",
+   "use": "Homepage hero, Sydney city page, family/visitor traffic",
+   "status": "live-home-v2"
+  },
+  {
+   "id": "melbourne-tram",
+   "grade": "B · supporting",
+   "image": "/imgs/hero-v2-b-melbourne-summer.jpg",
+   "use": "Melbourne city page, skilled migration and employer landing pages",
+   "status": "staged"
+  },
+  {
+   "id": "grant-letter",
+   "grade": "C · outcome",
+   "image": "/imgs/hero-v2-c-letter-summer.jpg",
+   "use": "Partner visa, refusal/ART, consultation confirmation, final CTA band",
+   "status": "staged"
+  }
+ ],
+ "rules": [
+  "One hero image per page; never two competing city cues.",
+  "Keep the headline and subhead identical when testing images.",
+  "Sydney is the default; only use Melbourne where the page is Melbourne-specific.",
+  "The letter is an outcome cue, not a destination cue; do not use it on the homepage.",
+  "These are concept stills, not production photography; replace with licensed or commissioned shots before launch."
+ ]
+}
