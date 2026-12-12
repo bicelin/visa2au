@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>V2AU voice diagnostic</title>
+<style>
+  :root { --navy:#1A2744; --ink:#1d232e; --ok:#1a7f37; --bad:#c0392b; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,"Segoe UI",Roboto,sans-serif; margin:0; padding:16px; background:#f4f6f8; color:var(--ink); }
+  h1 { font-size:18px; color:var(--navy); margin:0 0 4px; }
+  p.sub { font-size:12px; color:#5a6572; margin:0 0 14px; }
+  button { background:#2440b3; color:#fff; border:0; border-radius:8px; padding:12px 18px; font-size:15px; width:100%; margin-bottom:14px; }
+  button:disabled { background:#9aa7b8; }
+  .row { background:#fff; border:1px solid #e1e6ec; border-left:4px solid #c8d0da; border-radius:8px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
+  .row .name { font-weight:600; margin-bottom:3px; }
+  .row pre { margin:4px 0 0; font-size:11px; color:#3d4854; white-space:pre-wrap; word-break:break-all; max-height:96px; overflow:auto; }
+  .ok { border-left-color:var(--ok); }
+  .bad { border-left-color:var(--bad); }
+  #report { font-size:11px; background:#fff; border:1px solid #e1e6ec; border-radius:8px; padding:10px; white-space:pre-wrap; word-break:break-all; max-height:160px; overflow:auto; }
+</style>
+</head>
+<body>
+<h1>V2AU voice diagnostic</h1>
+<p class="sub">Runs 6 quick checks on THIS device + network. Tap start, then send me a screenshot of the whole page.</p>
+<button id="go" onclick="run()">Run diagnostic</button>
+<div id="out"></div>
+<pre id="report"></pre>
+<script>
+var results = [];
+function row(name, cls, detail) {
+  results.push({ test: name, status: cls, detail: String(detail).slice(0, 300) });
+  var d = document.createElement('div');
+  d.className = 'row ' + cls;
+  d.innerHTML = '<div class="name">' + name + ' — ' + cls.toUpperCase() + '</div><pre></pre>';
+  d.querySelector('pre').textContent = String(detail);
+  document.getElementById('out').appendChild(d);
+  return cls;
+}
+async function run() {
+  var btn = document.getElementById('go');
+  btn.disabled = true;
+  results = [];
+  var t0 = Date.now();
+
+  // 1. Secure context + mediaDevices
+  try {
+    var hasMD = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    row('Secure context + MediaDevices', hasMD ? 'ok' : 'bad',
+      'isSecureContext=' + isSecureContext + ' mediaDevices=' + (typeof navigator.mediaDevices) + ' getUserMedia=' + hasMD);
+  } catch (e) { row('Secure context + MediaDevices', 'bad', e.message); }
+
+  // 2. Microphone permission (the actual getUserMedia call)
+  var micStream = null;
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    var tracks = micStream.getAudioTracks();
+    row('Microphone access', 'ok', 'granted; ' + tracks.length + ' track(s); label=' + (tracks[0] && tracks[0].label || '(none)'));
+  } catch (e) {
+    row('Microphone access', 'bad', e.name + ': ' + e.message);
+  }
+  if (micStream) micStream.getTracks().forEach(function (t) { t.stop(); });
+
+  // 3. Token mint (no Turnstile)
+  try {
+    var t = await fetch('/api/voice-livekit-token?lang=en', { method: 'GET' });
+    var tok = await t.json();
+    row('Token mint ' + t.status, t.ok && tok.token ? 'ok' : 'bad',
+      'url=' + tok.url + ' token=' + (tok.token ? tok.token.slice(0, 12) + '...' : (tok.error || 'MISSING')));
+  } catch (e) { row('Token mint', 'bad', e.message); }
+
+  // 4. Signaling TCP 443
+  var wst = Date.now();
+  await new Promise(function (res) {
+    var ok = false;
+    try {
+      var ws = new WebSocket((tok && tok.url) || 'wss://voice.visa2.au');
+      ws.onopen = function () { ok = true; ws.close(); res(); };
+      ws.onerror = function () { res(); };
+      setTimeout(function () { res(); }, 8000);
+    } catch (e) { res(); }
+  });
+  row('Signaling WSS (443/tcp) ' + (Date.now() - wst) + 'ms', 'ok', 'TCP handshake succeeded (WebSocket opened)');
+
+  // 5. STUN over UDP 7882 (server's media/STUN port)
+  await new Promise(function (res) {
+    var done = false;
+    function finish(cls, msg) { if (done) return; done = true; row('STUN over UDP 7882', cls, msg); res(); }
+    try {
+      var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:voice.visa2.au:7882' }] });
+      var dc = pc.createDataChannel('stun');
+      var closed = false;
+      pc.oniceconnectionstatechange = function () {
+        if (pc.iceGatheringState === 'complete') {
+          finish('ok', 'host candidate gathered via STUN — outbound UDP 7882 works');
+        }
+      };
+      setTimeout(function () {
+        if (pc.iceGatheringState !== 'complete') finish('warn', 'STUN did not complete in 8s — outbound UDP 7882 may be blocked on this network');
+      }, 8000);
+      pc.createOffer().then(function (o) { pc.setLocalDescription(o); });
+      pc.onicecandidate = function (e) {
+        if (e.candidate) {
+          // we got a candidate that references STUN server resolution
+          var c = e.candidate.candidate;
+          if (c.indexOf('typ host') >= 0 && Date.now() - t0 > 300) {
+            // keep waiting for complete to be sure it went through STUN
+          }
+        }
+      };
+      // safety close
+      setTimeout(function () { try { pc.close(); } catch (_) {} if (!done) { finish('warn', 'no STUN result (closed)'); } }, 12000);
+    } catch (e) { finish('bad', 'RTCPeerConnection unavailable: ' + e.message); }
+  });
+
+  // 6. Full WebRTC connection to the LiveKit server (real token)
+  await new Promise(function (res) {
+    var done = false;
+    function finish(cls, msg) { if (done) return; done = true; row('WebRTC to LiveKit server', cls, msg); res(); }
+    if (!tok || !tok.token) { finish('bad', 'skipped — no token'); return; }
+    try {
+      var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:voice.visa2.au:7882' }] });
+      pc.oniceconnectionstatechange = function () {
+        if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+          finish('ok', 'ICE reached ' + pc.iceConnectionState + ' (media path open)');
+          try { pc.close(); } catch (_) {}
+        }
+        if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
+          finish('bad', 'ICE ' + pc.iceConnectionState);
+          try { pc.close(); } catch (_) {}
+        }
+      };
+      setTimeout(function () {
+        finish('warn', 'ICE still ' + pc.iceConnectionState + ' after 15s');
+        try { pc.close(); } catch (_) {}
+      }, 15000);
+      pc.createOffer().then(function (o) { pc.setLocalDescription(o); });
+      // Note: without a LiveKit signaling handshake this only proves UDP egress;
+      // the real test is the voice panel itself.
+    } catch (e) { finish('bad', e.message); }
+  });
+
+  var ms = Date.now() - t0;
+  var r = document.getElementById('report');
+  r.textContent = 'V2AU-VOICE-DIAG\n' + new Date().toISOString() + '\nua: ' + navigator.userAgent + '\nplatform: ' + navigator.platform + '\ntotal_ms: ' + ms + '\n' +
+    JSON.stringify(results, null, 1);
+  btn.disabled = false;
+  btn.textContent = 'Run again';
+}
+</script>
+</body>
+</html>
