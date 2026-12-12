@@ -28,12 +28,22 @@
     p.setAttribute('role', 'dialog');
     p.setAttribute('aria-label', 'Visa2AU voice assistant');
     p.innerHTML =
-      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">' +
-      '<strong style="font-size:14px">Visa2AU voice assistant</strong>' +
-      '<button id="v2au-voice-close" aria-label="End voice call" style="background:none;border:none;font-size:18px;cursor:pointer;color:inherit">✕</button></div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:10px">' +
+      '<strong style="font-size:14px;flex:1">Visa2AU voice assistant</strong>' +
+      '<span id="v2au-voice-timer" aria-live="off" style="font-size:12px;font-variant-numeric:tabular-nums;opacity:.7;min-width:38px;text-align:right">0:00</span>' +
+      '<button id="v2au-voice-close" aria-label="End voice call" style="background:none;border:none;font-size:18px;cursor:pointer;color:inherit;line-height:1">✕</button></div>' +
+      // Speaking indicator: the SDK reports who is talking (SpeakingChanged), so
+      // the caller can see whether the agent heard them and is answering.
+      '<div id="v2au-voice-active" style="display:flex;align-items:center;gap:7px;margin:2px 0 8px;min-height:16px">' +
+      '<span id="v2au-voice-dot" aria-hidden="true" style="width:9px;height:9px;border-radius:50%;background:#5b6b7f;transition:background .12s,box-shadow .12s;flex:none"></span>' +
+      '<span id="v2au-voice-who" style="font-size:11px;opacity:.75">Idle</span></div>' +
       '<p id="v2au-voice-msg" style="font-size:13px;min-height:20px">Connecting…</p>' +
       '<p style="font-size:11px;opacity:.6;margin-top:2px">The call stays alive while you browse the site. You can talk over me.</p>' +
-      '<div id="v2au-voice-log" style="font-size:12px;max-height:140px;overflow-y:auto;opacity:.75;margin-top:6px"></div>';
+      '<div id="v2au-voice-log" style="font-size:12px;max-height:140px;overflow-y:auto;opacity:.75;margin-top:6px"></div>' +
+      // End-of-call summary: the panel must be dismissible once the call is over.
+      '<div id="v2au-voice-end" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.12)">' +
+      '<p id="v2au-voice-end-txt" style="font-size:12px;opacity:.85;margin:0 0 8px"></p>' +
+      '<button id="v2au-voice-dismiss" style="font-size:12px;padding:6px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;cursor:pointer">Close</button></div>';
     Object.assign(p.style, {
       position: 'fixed', bottom: '88px', left: '20px', zIndex: '60', width: 'min(320px, calc(100vw - 40px))',
       background: 'var(--v2au-voice-bg, #0f1a2e)', color: '#e8e6df', border: '1px solid rgba(255,255,255,.15)',
@@ -42,7 +52,11 @@
     });
     document.body.appendChild(p);
     els.panel = p; els.msg = $('v2au-voice-msg'); els.log = $('v2au-voice-log');
+    els.timer = $('v2au-voice-timer'); els.dot = $('v2au-voice-dot');
+    els.who = $('v2au-voice-who'); els.end = $('v2au-voice-end');
+    els.endTxt = $('v2au-voice-end-txt');
     $('v2au-voice-close').addEventListener('click', stop);
+    $('v2au-voice-dismiss').addEventListener('click', dismiss);
     // remote agent audio
     audioEl = document.createElement('audio');
     audioEl.autoplay = true; audioEl.playsInline = true;
@@ -78,6 +92,40 @@
     }
     els.msg.textContent = line;
     els.log.scrollTop = els.log.scrollHeight;
+  }
+
+  /* ---------------- call timer + speaking indicator ----------------
+     The SDK tells us who is speaking (SpeakingChanged), so the caller can see
+     that the agent heard them. The timer is wall-clock from connect — it must
+     not depend on the agent speaking, so it ticks on its own. */
+  var startedAt = 0, timerId = null;
+  function fmt(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function tick() {
+    if (!els.timer) return;
+    els.timer.textContent = fmt((Date.now() - startedAt) / 1000);
+  }
+  function startTimer() {
+    startedAt = Date.now(); tick();
+    if (timerId) clearInterval(timerId);
+    timerId = setInterval(tick, 1000);
+  }
+  function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
+
+  function setSpeaking(who) {
+    if (!els.dot) return;
+    if (!who) {
+      els.dot.style.background = '#5b6b7f';
+      els.dot.style.boxShadow = 'none';
+      els.who.textContent = 'Idle';
+      return;
+    }
+    els.dot.style.background = who === 'You' ? '#4ade80' : '#f0a000';
+    els.dot.style.boxShadow = '0 0 0 4px ' + (who === 'You' ? 'rgba(74,222,128,.18)' : 'rgba(240,160,0,.18)');
+    els.who.textContent = who === 'You' ? 'You are speaking…' : 'Assistant is speaking…';
   }
 
   function lang() {
@@ -269,6 +317,22 @@
         });
       }
       room.on(LK.RoomEvent.Disconnected, function () { stop(); });
+      // Who is speaking right now. SpeakingChanged fires per participant, so
+      // the indicator reflects the audio that is actually flowing, not a guess.
+      if (LK.RoomEvent.SpeakingChanged) {
+        room.on(LK.RoomEvent.SpeakingChanged, function (p) {
+          try {
+            if (!p) return;
+            if (p.isLocal) setSpeaking(p.isSpeaking ? 'You' : '');
+            else {
+              // any remote speaker that is talking counts as the assistant
+              var remoteTalking = false;
+              room.remoteParticipants.forEach(function (rp) { if (rp.isSpeaking) remoteTalking = true; });
+              setSpeaking(remoteTalking ? 'Agent' : (p.isSpeaking ? 'Agent' : ''));
+            }
+          } catch (e) {}
+        });
+      }
       room.on(LK.RoomEvent.ConnectionStateChanged, function (st) {
         if (typeof st === 'string' && st.toLowerCase() === 'reconnecting') say('Reconnecting…');
       });
@@ -300,6 +364,7 @@
       // WebRTC: the agent and the caller can both talk — no mic gating needed.
       await room.localParticipant.setMicrophoneEnabled(true);
       active = true; connecting = false;
+      startTimer();
       say('Connected — start speaking. Keep browsing; the call stays open.', false);
     } catch (e) {
       connecting = false;
@@ -314,7 +379,38 @@
     try { if (room) { room.disconnect(); } } catch (e) {}
     room = null;
     try { if (audioEl) { audioEl.pause(); audioEl.srcObject = null; } } catch (e) {}
-    if (was) say('Call ended. Thank you for calling Visa2AU.');
+    stopTimer();
+    setSpeaking('');
+    if (was) {
+      // Keep the panel open with a summary and a Close button — closing the
+      // panel outright loses the transcript the caller may want to read.
+      var dur = fmt((Date.now() - startedAt) / 1000);
+      if (els.end) {
+        els.end.style.display = 'block';
+        els.endTxt.textContent = 'Call ended after ' + dur + '. A transcript is emailed to the team.';
+      }
+      say('Call ended. Thank you for calling Visa2AU.');
+    }
+  }
+
+  // Close the panel for good. The caller asked to be able to finish with it,
+  // so this removes the whole panel and restores the launcher button.
+  function dismiss() {
+    stop();
+    try { if (els.panel && els.panel.parentNode) els.panel.parentNode.removeChild(els.panel); } catch (e) {}
+    els = {}; lastSeg = null; lastEl = null;
+    // put the launcher back so the widget can be reopened
+    try {
+      if (!document.getElementById('voice-fab')) {
+        var fab = document.createElement('button');
+        fab.id = 'voice-fab';
+        fab.setAttribute('aria-label', 'Talk to our voice assistant');
+        fab.style.cssText = 'position:fixed;bottom:20px;left:20px;z-index:60;width:52px;height:52px;border-radius:50%;cursor:pointer;border:2px solid #f0a000;background:#0f1a2e;color:#f0a000;font-size:20px';
+        fab.textContent = '🎙';
+        fab.addEventListener('click', function () { window.__v2auVoiceStart(); });
+        document.body.appendChild(fab);
+      }
+    } catch (e) {}
   }
 
   window.__v2auVoiceStart = start;
