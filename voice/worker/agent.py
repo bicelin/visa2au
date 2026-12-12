@@ -36,6 +36,7 @@ import logging
 import os
 import re
 import textwrap
+import time
 from typing import Annotated
 
 import aiohttp
@@ -404,6 +405,108 @@ async def v2au_secretary(ctx: JobContext) -> None:
     # No stt, no tts: a RealtimeModel owns both directions of the audio.
     session = AgentSession()
     await session.start(agent=agent, room=ctx.room)
+
+    # ---- capture the transcript for the post-call email ----
+    # The Phonic lane gets its transcript from a Phonic webhook (conversation.ended).
+    # A LiveKit call has no such event, so the worker records the turns itself and
+    # posts them to /api/voice-livekit-transcript when the call ends.
+    #
+    # livekit-agents 1.9 exposes the two sides as:
+    #   "user_input_transcribed"  -> the caller's speech (UserInputTranscribedEvent)
+    #   "conversation_item_added"  -> ChatMessage(role="assistant") for the agent's speech
+    turns: list[dict] = []
+    t0 = time.monotonic()
+
+    def _text_of(msg) -> str:
+        content = getattr(msg, "content", None)
+        if isinstance(content, str):
+            return content.strip()
+        if isinstance(content, list):
+            parts = []
+            for c in content:
+                if isinstance(c, str):
+                    parts.append(c)
+                else:
+                    t = getattr(c, "text", None)
+                    if t:
+                        parts.append(str(t))
+            return " ".join(parts).strip()
+        return str(getattr(msg, "text", "") or "").strip()
+
+    def _add_turn(speaker: str, text: str) -> None:
+        text = (text or "").strip()
+        if not text:
+            return
+        # A turn grows as it is transcribed; keep only the latest text per speaker
+        # so the log is one line per utterance rather than one per partial.
+        for t in turns:
+            if t["speaker"] == speaker and t.get("_open"):
+                t["text"] = text
+                t["end_ms"] = int((time.monotonic() - t0) * 1000)
+                return
+        turns.append({
+            "speaker": speaker,
+            "text": text,
+            "start_ms": int((time.monotonic() - t0) * 1000),
+            "end_ms": int((time.monotonic() - t0) * 1000),
+            "_open": True,
+        })
+
+    def _on_user(e) -> None:
+        try:
+            _add_turn("caller", str(getattr(e, "transcript", "") or ""))
+        except Exception:
+            pass
+
+    def _on_item(e) -> None:
+        try:
+            msg = getattr(e, "item", None)
+            if msg is None:
+                return
+            role = str(getattr(msg, "role", "") or "")
+            if role == "assistant":
+                _add_turn("assistant", _text_of(msg))
+        except Exception:
+            pass
+
+    for ev, fn in (("user_input_transcribed", _on_user), ("conversation_item_added", _on_item)):
+        try:
+            session.on(ev, fn)
+        except Exception as exc:                    # the event name differs by version
+            logger.info("transcription hook %s unavailable: %s", ev, exc)
+
+    async def _deliver_transcript() -> None:
+        """Post the transcript when the call ends. Never raise into the worker."""
+        try:
+            for t in turns:
+                t.pop("_open", None)
+            if not turns:
+                logger.info("no transcript to deliver")
+                return
+            payload = {
+                "conversation_id": ctx.job.job_id or ctx.room.name,
+                "provider": "livekit",
+                "language": CALL_LANG,
+                "duration_ms": int((time.monotonic() - t0) * 1000),
+                "turns": turns,
+                "lead": getattr(agent, "_enquiry", None),
+            }
+            headers = {"Content-Type": "application/json", "X-V2AU-Secret": LEAD_SECRET}
+            async with (
+                aiohttp.ClientSession() as s,
+                s.post(
+                    f"{SITE}/api/voice-livekit-transcript",
+                    json=payload,
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=20),
+                ) as r,
+            ):
+                body = await r.text()
+                logger.info("transcript delivered: %s %s", r.status, body[:160])
+        except Exception as exc:
+            logger.warning("transcript delivery failed: %s", exc)
+
+    ctx.add_shutdown_callback(_deliver_transcript)
 
     # A LiveKit worker stays silent until the caller speaks, which reads as a
     # dead line — so greet explicitly, with the same disclosure the other lanes make.
