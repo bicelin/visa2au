@@ -242,8 +242,20 @@
   // /api/voice-phonic-token fails closed, so every mint needs a fresh Turnstile
   // token. Loaded lazily: only pages that ship the script define it.
   var TS_SITEKEY = '0x4AAAAAAD7N29OX-I7FesJ5';
+  // Turnstile no longer accepts size:"invisible" — it throws
+  // "Invalid value for parameter size, expected compact, flexible, or normal".
+  // That throw happens inside Turnstile's own promise, so neither the success
+  // nor the error callback fires: the promise never settles and the widget
+  // sits on "Connecting…" forever. A valid size plus
+  // appearance:"interaction-only" (the supported invisible-equivalent) and a
+  // timeout mean a widget that cannot render on this host can never hang the
+  // caller.
   function turnstileToken() {
     return new Promise(function (resolve, reject) {
+      var settled = false;
+      function done(v) { if (!settled) { settled = true; resolve(v); } }
+      function fail(e) { if (!settled) { settled = true; reject(e); } }
+      var timer = setTimeout(function () { fail(new Error('turnstile timeout')); }, 8000);
       function render() {
         var box = document.createElement('div');
         box.style.display = 'none';
@@ -251,18 +263,19 @@
         try {
           window.turnstile.render(box, {
             sitekey: TS_SITEKEY,
-            size: 'invisible',
-            callback: function (t) { resolve(t); },
-            'error-callback': function () { reject(new Error('turnstile')); }
+            size: 'flexible',
+            appearance: 'interaction-only',
+            callback: function (t) { clearTimeout(timer); done(t); },
+            'error-callback': function () { clearTimeout(timer); fail(new Error('turnstile')); }
           });
-        } catch (e) { reject(e); }
+        } catch (e) { clearTimeout(timer); fail(e); }
       }
       if (window.turnstile) return render();
       var s = document.createElement('script');
       s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
       s.async = true; s.defer = true;
       s.onload = render;
-      s.onerror = function () { reject(new Error('turnstile load failed')); };
+      s.onerror = function () { clearTimeout(timer); fail(new Error('turnstile load failed')); };
       document.head.appendChild(s);
     });
   }
