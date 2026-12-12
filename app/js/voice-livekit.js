@@ -413,6 +413,7 @@
     try {
       var LK = await loadSdk();
       var s = await getSession(lang());
+      var phase = 'connect';
       CALL_LANG = s.lang || lang();
 
       room = new LK.Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: {
@@ -463,7 +464,9 @@
 
       await room.connect(s.url, s.token);
       // WebRTC: the agent and the caller can both talk — no mic gating.
+      phase = 'mic';
       await room.localParticipant.setMicrophoneEnabled(true);
+      phase = 'ready';
       bindSpk(room.localParticipant, true);
       room.remoteParticipants.forEach(function (p) { bindSpk(p, false); });
       active = true; connecting = false;
@@ -472,8 +475,16 @@
       chat('agent', 'You are connected. What would you like to know?');
     } catch (e) {
       connecting = false;
-      if (els.state) els.state.textContent = e && e.message === 'auth'
-        ? 'Not available right now' : 'Could not start';
+      var detail = (e && (e.message || e.name)) || 'unknown';
+      // Show the real failure (phase + message) so a caller on an unfamiliar
+      // network can tell us exactly what broke, instead of a generic string.
+      var txt = e && e.message === 'auth'
+        ? 'Not available right now'
+        : 'Could not start (' + (phase || 'start') + '): ' + detail;
+      window.__v2auVoiceStartError = txt;
+      try { console.error('[v2au-voice] start failed at', phase, e); } catch (_) {}
+      if (els.state) els.state.textContent = txt.slice(0, 80);
+      if (els.chat) { try { chat('agent', txt.slice(0, 120)); } catch (_) {} }
       stop();
     }
   }
