@@ -416,6 +416,13 @@ async def v2au_secretary(ctx: JobContext) -> None:
     #   "conversation_item_added"  -> ChatMessage(role="assistant") for the agent's speech
     turns: list[dict] = []
     t0 = time.monotonic()
+    # Captured up front: ctx.job is not readable during the shutdown callback.
+    CONV_ID = getattr(getattr(ctx, "job", None), "job_id", None) or ctx.room.name
+    # The caller language is carried in the room metadata by the token endpoint.
+    try:
+        CALL_LANG = str((ctx.room.metadata or {}).get("lang") or "en")
+    except Exception:
+        CALL_LANG = "en"
 
     def _text_of(msg) -> str:
         content = getattr(msg, "content", None)
@@ -484,7 +491,7 @@ async def v2au_secretary(ctx: JobContext) -> None:
                 logger.info("no transcript to deliver")
                 return
             payload = {
-                "conversation_id": ctx.job.job_id or ctx.room.name,
+                "conversation_id": CONV_ID,
                 "provider": "livekit",
                 "language": CALL_LANG,
                 "duration_ms": int((time.monotonic() - t0) * 1000),
