@@ -1,17 +1,26 @@
-/* Visa2AU voice widget — LiveKit lane (option 3), WebRTC.
-   Loaded lazily by window.__loadVoice() because /api/voice-status names this file
-   as the lane's adapter. Same contract as the other lanes: __v2auVoiceStart/Stop,
-   #voice-cta + #voice-fab, #v2au-voice-panel, navigate_website as a client tool.
+/* Visa2AU voice widget — LiveKit lane (default), WebRTC.
+   Loaded lazily by window.__loadVoice() because /api/voice-status names this
+   file as the lane's adapter. Contract: __v2auVoiceStart/Stop, #voice-fab,
+   #v2au-voice-panel, navigate_website as a client tool.
 
-   Why this lane is different: WebRTC (LiveKit) does real acoustic echo cancellation
-   in the browser, so unlike /js/voice.js and /js/voice-el.js there is NO hand-rolled
-   half-duplex mic gate here — you can genuinely talk over the agent (barge-in).
+   Interface (v2, corporate theme): navy #1A2744 panel, cobalt #1E6BBB actions,
+   gold #F0A000 highlights, burnt ochre #C1622B for mute/hang-up. Header with
+   live status + call timer, live chat transcript (bubbles, in-place partial
+   updates), animated waveform, thinking indicator, mute + hang-up controls.
 
-   Transport: token from /api/voice-livekit-token (minted server-side with the LiveKit
-   API secret). The agent worker joins the same room and runs the V2AU secretary.
-   Verified: the token this endpoint emits was accepted by LiveKit's own TokenVerifier,
-   and the vendored bundle exposes window.LivekitClient.{Room,RoomEvent,Track,
-   createLocalAudioTrack,ConnectionState} (livekit-client 2.22.4 UMD, ~148 KB gzip).
+   WebRTC (LiveKit) does real acoustic echo cancellation in the browser, so —
+   unlike /js/voice.js and /js/voice-el.js — there is NO hand-rolled
+   half-duplex mic gate here: the caller can genuinely talk over the agent.
+
+   Speaking states come from the SDK's ParticipantEvent.IsSpeakingChanged
+   (per participant, args: (speaking:boolean)) — the room-level
+   "SpeakingChanged" event does not exist in livekit-client 2.x, which is why
+   a naive room-level listener never fires. "Thinking" is derived: the user
+   stopped speaking and the agent has not started yet (15 s window).
+
+   Transport: token from /api/voice-livekit-token (minted server-side with the
+   LiveKit API secret). The agent worker joins the same room and runs the
+   V2AU secretary.
 */
 (function () {
   'use strict';
@@ -19,85 +28,157 @@
   var room = null, active = false, connecting = false, sdk = null, audioEl = null;
   var els = {}, CALL_LANG = 'en', TOKEN_ENDPOINT = '/api/voice-livekit-token';
 
-  function $(id) { return document.getElementById(id); }
+  /* ---------------- corporate theme ---------------- */
+  var CSS = [
+    '#v2au-voice-panel{position:fixed;bottom:88px;left:20px;z-index:60;width:min(340px,calc(100vw - 32px));',
+    'background:#1A2744;color:#E8F0FA;border:1px solid rgba(240,160,0,.30);border-radius:16px;',
+    'box-shadow:0 16px 48px rgba(6,12,28,.55);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}',
+    '.v2au-hd{display:flex;align-items:center;gap:10px;padding:12px 12px 10px 14px;background:linear-gradient(180deg,#243352 0%,#1A2744 100%);border-bottom:1px solid rgba(240,160,0,.30)}',
+    '.v2au-av{width:34px;height:34px;border-radius:50%;flex:none;background:radial-gradient(circle at 30% 28%,#F0A000 0%,#C1622B 90%);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px rgba(240,160,0,.35)}',
+    '.v2au-av svg{width:17px;height:17px;fill:#1A2744}',
+    '.v2au-hd-mid{flex:1;min-width:0}',
+    '.v2au-title{font-size:13px;font-weight:700;letter-spacing:.02em;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.v2au-status{display:flex;align-items:center;gap:6px;font-size:11px;color:#9fb2d1;margin-top:1px}',
+    '.v2au-dot{width:8px;height:8px;border-radius:50%;background:#5b6b7f;flex:none;transition:background .15s,box-shadow .15s}',
+    '.st-connecting .v2au-dot{background:#E8F0FA;animation:v2au-pulse 1.1s ease-in-out infinite}',
+    '.st-listening .v2au-dot{background:#1E6BBB;box-shadow:0 0 0 3px rgba(30,107,187,.22)}',
+    '.st-you .v2au-dot{background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.22)}',
+    '.st-agent .v2au-dot{background:#F0A000;box-shadow:0 0 0 3px rgba(240,160,0,.25)}',
+    '.st-thinking .v2au-dot{background:#C1622B;animation:v2au-pulse 1.1s ease-in-out infinite}',
+    '.st-muted .v2au-dot{background:#8a93a6}',
+    '.st-ended .v2au-dot{background:#5b6b7f}',
+    '@keyframes v2au-pulse{0%,100%{opacity:1}50%{opacity:.35}}',
+    '#v2au-voice-timer{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:#F0A000;min-width:34px;text-align:right}',
+    '.v2au-x{background:none;border:none;color:#9fb2d1;font-size:15px;cursor:pointer;padding:2px 6px;line-height:1;border-radius:6px}',
+    '.v2au-x:hover{color:#fff;background:rgba(255,255,255,.10)}',
+    '.v2au-chat{padding:10px 14px 8px;max-height:212px;min-height:64px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;scroll-behavior:smooth}',
+    '.v2au-hint{font-size:10.5px;color:#8fa2c4;opacity:.85;margin:0 2px 2px;font-style:italic}',
+    '.v2au-bub{max-width:86%;padding:7px 11px;border-radius:12px;font-size:12.5px;line-height:1.45;animation:v2au-in .18s ease-out;word-wrap:break-word}',
+    '.v2au-bub.agent{align-self:flex-start;background:#243352;border-bottom-left-radius:4px}',
+    '.v2au-bub.user{align-self:flex-end;background:#1E6BBB;border-bottom-right-radius:4px;color:#fff}',
+    '.v2au-bub-l{display:block;font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.65;margin-bottom:2px}',
+    '@keyframes v2au-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}',
+    '.v2au-typing{display:none;align-self:flex-start;gap:4px;padding:8px 12px;background:#243352;border-radius:12px;border-bottom-left-radius:4px}',
+    '.st-thinking .v2au-typing{display:flex}',
+    '.v2au-typing i{width:5px;height:5px;border-radius:50%;background:#F0A000;animation:v2au-typ 1s ease-in-out infinite}',
+    '.v2au-typing i:nth-child(2){animation-delay:.18s}',
+    '.v2au-typing i:nth-child(3){animation-delay:.36s}',
+    '@keyframes v2au-typ{0%,100%{transform:translateY(0);opacity:.5}50%{transform:translateY(-3px);opacity:1}}',
+    '.v2au-ctl{display:flex;align-items:center;justify-content:center;gap:16px;padding:10px 14px 14px;border-top:1px solid rgba(255,255,255,.08)}',
+    '.v2au-btn{width:46px;height:46px;border-radius:50%;border:1.5px solid rgba(255,255,255,.25);background:#243352;color:#E8F0FA;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .12s,background .15s,border-color .15s,opacity .15s;flex:none}',
+    '.v2au-btn:hover{transform:scale(1.06);border-color:rgba(240,160,0,.55)}',
+    '.v2au-btn svg{width:20px;height:20px;fill:currentColor}',
+    '.v2au-btn .v2au-slash{display:none;stroke:currentColor;stroke-width:2.4;fill:none}',
+    '.v2au-btn.muted{background:#E8F0FA;border-color:#E8F0FA;color:#C1622B}',
+    '.v2au-btn.muted .v2au-slash{display:block}',
+    '.v2au-btn:disabled{opacity:.35;cursor:default;transform:none}',
+    '.v2au-hang{width:52px;height:52px;background:#C1622B;border-color:#C1622B;color:#fff}',
+    '.v2au-hang:hover{background:#A9521F;border-color:#A9521F}',
+    '.v2au-wave{display:flex;align-items:flex-end;gap:2.5px;height:15px;width:26px;flex:none;color:#3a4a6b}',
+    '.v2au-wave i{width:3px;border-radius:2px;background:currentColor;height:4px;transition:color .2s}',
+    '.st-you .v2au-wave{color:#4ade80}',
+    '.st-agent .v2au-wave{color:#F0A000}',
+    '.st-you .v2au-wave i,.st-agent .v2au-wave i{animation:v2au-wave .9s ease-in-out infinite}',
+    '.v2au-wave i:nth-child(2){animation-delay:.14s}.v2au-wave i:nth-child(3){animation-delay:.28s}.v2au-wave i:nth-child(4){animation-delay:.42s}.v2au-wave i:nth-child(5){animation-delay:.56s}',
+    '@keyframes v2au-wave{0%,100%{height:4px}50%{height:15px}}',
+    '.v2au-end{display:none;padding:10px 14px 12px;background:rgba(240,160,0,.10);border-top:1px solid rgba(240,160,0,.28)}',
+    '.st-ended .v2au-end{display:block}',
+    '.v2au-end p{font-size:12px;color:#E8F0FA;margin:0 0 8px}',
+    '.v2au-end-btn{font-size:12px;font-weight:600;padding:7px 18px;border-radius:8px;border:1px solid #F0A000;background:transparent;color:#F0A000;cursor:pointer}',
+    '.v2au-end-btn:hover{background:rgba(240,160,0,.14)}',
+    '@media(max-width:480px){#v2au-voice-panel{left:12px;right:12px;width:auto;bottom:80px}.v2au-chat{max-height:170px}}'
+  ].join('\n');
+
+  var MIC_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M18 11a6 6 0 0 1-12 0H4a8 8 0 0 0 7 7.94V21h2v-2.06A8 8 0 0 0 20 12h-2z"/><line class="v2au-slash" x1="4" y1="3" x2="20" y2="21"/></svg>';
+  var HANG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .4-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.7l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.1-.7-.28-.79-.74-1.68-1.36-2.66-1.85-.33-.16-.56-.5-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>';
+  var AV_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
 
   function ui() {
     if (els.panel) return;
+    var st = document.getElementById('v2au-voice-style');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'v2au-voice-style';
+      st.textContent = CSS;
+      document.head.appendChild(st);
+    }
     var p = document.createElement('div');
     p.id = 'v2au-voice-panel';
+    p.className = 'st-idle';
     p.setAttribute('role', 'dialog');
     p.setAttribute('aria-label', 'Visa2AU voice assistant');
     p.innerHTML =
-      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:10px">' +
-      '<strong style="font-size:14px;flex:1">Visa2AU voice assistant</strong>' +
-      '<span id="v2au-voice-timer" aria-live="off" style="font-size:12px;font-variant-numeric:tabular-nums;opacity:.7;min-width:38px;text-align:right">0:00</span>' +
-      '<button id="v2au-voice-close" aria-label="End voice call" style="background:none;border:none;font-size:18px;cursor:pointer;color:inherit;line-height:1">✕</button></div>' +
-      // Speaking indicator: the SDK reports who is talking (SpeakingChanged), so
-      // the caller can see whether the agent heard them and is answering.
-      '<div id="v2au-voice-active" style="display:flex;align-items:center;gap:7px;margin:2px 0 8px;min-height:16px">' +
-      '<span id="v2au-voice-dot" aria-hidden="true" style="width:9px;height:9px;border-radius:50%;background:#5b6b7f;transition:background .12s,box-shadow .12s;flex:none"></span>' +
-      '<span id="v2au-voice-who" style="font-size:11px;opacity:.75">Idle</span></div>' +
-      '<p id="v2au-voice-msg" style="font-size:13px;min-height:20px">Connecting…</p>' +
-      '<p style="font-size:11px;opacity:.6;margin-top:2px">The call stays alive while you browse the site. You can talk over me.</p>' +
-      '<div id="v2au-voice-log" style="font-size:12px;max-height:140px;overflow-y:auto;opacity:.75;margin-top:6px"></div>' +
-      // End-of-call summary: the panel must be dismissible once the call is over.
-      '<div id="v2au-voice-end" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.12)">' +
-      '<p id="v2au-voice-end-txt" style="font-size:12px;opacity:.85;margin:0 0 8px"></p>' +
-      '<button id="v2au-voice-dismiss" style="font-size:12px;padding:6px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;cursor:pointer">Close</button></div>';
-    Object.assign(p.style, {
-      position: 'fixed', bottom: '88px', left: '20px', zIndex: '60', width: 'min(320px, calc(100vw - 40px))',
-      background: 'var(--v2au-voice-bg, #0f1a2e)', color: '#e8e6df', border: '1px solid rgba(255,255,255,.15)',
-      borderRadius: '16px', padding: '14px 16px', boxShadow: '0 12px 40px rgba(0,0,0,.45)',
-      fontFamily: 'system-ui, sans-serif'
-    });
+      '<div class="v2au-hd">' +
+      '<div class="v2au-av" aria-hidden="true">' + AV_SVG + '</div>' +
+      '<div class="v2au-hd-mid">' +
+      '<div class="v2au-title">Visa2AU Voice</div>' +
+      '<div class="v2au-status" aria-live="polite"><span class="v2au-dot" aria-hidden="true"></span><span id="v2au-voice-state">Idle</span></div>' +
+      '</div>' +
+      '<span id="v2au-voice-timer" aria-hidden="true">0:00</span>' +
+      '<button id="v2au-voice-x" class="v2au-x" aria-label="Close voice panel">✕</button></div>' +
+      '<div class="v2au-chat" id="v2au-voice-chat">' +
+      '<div class="v2au-hint">Keep browsing — the call stays open. You can talk over the assistant.</div>' +
+      '<div class="v2au-typing" aria-hidden="true"><i></i><i></i><i></i></div>' +
+      '</div>' +
+      '<div class="v2au-ctl">' +
+      '<button id="v2au-voice-mute" class="v2au-btn" aria-label="Mute microphone" aria-pressed="false" title="Mute">' + MIC_SVG + '</button>' +
+      '<button id="v2au-voice-hang" class="v2au-btn v2au-hang" aria-label="Hang up" title="Hang up">' + HANG_SVG + '</button>' +
+      '<div class="v2au-wave" id="v2au-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>' +
+      '<div class="v2au-end" id="v2au-voice-end"><p id="v2au-voice-end-txt"></p><button id="v2au-voice-endclose" class="v2au-end-btn">Close</button></div>';
     document.body.appendChild(p);
-    els.panel = p; els.msg = $('v2au-voice-msg'); els.log = $('v2au-voice-log');
-    els.timer = $('v2au-voice-timer'); els.dot = $('v2au-voice-dot');
-    els.who = $('v2au-voice-who'); els.end = $('v2au-voice-end');
-    els.endTxt = $('v2au-voice-end-txt');
-    $('v2au-voice-close').addEventListener('click', stop);
-    $('v2au-voice-dismiss').addEventListener('click', dismiss);
-    // remote agent audio
+    els.panel = p;
+    els.chat = document.getElementById('v2au-voice-chat');
+    els.state = document.getElementById('v2au-voice-state');
+    els.timer = document.getElementById('v2au-voice-timer');
+    els.end = document.getElementById('v2au-voice-end');
+    els.endTxt = document.getElementById('v2au-voice-end-txt');
+    els.mute = document.getElementById('v2au-voice-mute');
+    els.hang = document.getElementById('v2au-voice-hang');
+    document.getElementById('v2au-voice-x').addEventListener('click', dismiss);
+    els.mute.addEventListener('click', toggleMute);
+    els.hang.addEventListener('click', stop);
+    document.getElementById('v2au-voice-endclose').addEventListener('click', dismiss);
     audioEl = document.createElement('audio');
     audioEl.autoplay = true; audioEl.playsInline = true;
     audioEl.setAttribute('aria-hidden', 'true');
     document.body.appendChild(audioEl);
   }
 
-  function say(t, log) {
-    if (!els.msg) ui();
-    els.msg.textContent = t;
-    if (log) {
-      var d = document.createElement('div'); d.textContent = t; els.log.appendChild(d);
-      els.log.scrollTop = els.log.scrollHeight;
+  /* ---------------- status state machine ----------------
+     States: idle | connecting | listening | you | agent | thinking | muted | ended.
+     "thinking" = the user stopped speaking and the agent has not started yet
+     (a 15 s window; the honest approximation of a speech-to-speech model
+     reasoning — the platform does not expose a thinking signal). */
+  var st = 'idle', agentTalking = false, localTalking = false, userSpoke = false,
+      lastLocalStopAt = 0, muted = false;
+  var ST_TXT = {
+    idle: 'Idle', connecting: 'Connecting…', listening: 'Listening',
+    you: 'You are speaking', agent: 'Assistant is speaking',
+    thinking: 'Thinking…', muted: 'Muted — mic off', ended: 'Call ended'
+  };
+  function applySt(s) {
+    if (!els.panel) return;
+    els.panel.className = 'st-' + s;
+    if (els.state) els.state.textContent = ST_TXT[s] || s;
+    if (els.mute) {
+      els.mute.classList.toggle('muted', muted);
+      els.mute.setAttribute('aria-pressed', muted ? 'true' : 'false');
     }
+    if (els.hang) els.hang.disabled = !active;
+    if (!els.mute.disabled && (!active && s !== 'ended')) els.mute.disabled = !active;
+    else if (els.mute) els.mute.disabled = !active;
+  }
+  function refresh() {
+    if (!active) st = connecting ? 'connecting' : 'ended';
+    else if (muted) st = 'muted';
+    else if (localTalking) st = 'you';
+    else if (agentTalking) st = 'agent';
+    else if (userSpoke && Date.now() - lastLocalStopAt < 15000) st = 'thinking';
+    else st = 'listening';
+    applySt(st);
   }
 
-  /* ---------------- transcript ----------------
-     A transcription arrives in partials: the same sentence is reported again
-     and again as it grows. Appending each one shows the same line five times,
-     so the last line is updated in place while the speaker has not changed.
-     A new speaker starts a new line. */
-  var lastSeg = null, lastEl = null;
-  function transcript(speaker, text) {
-    if (!els.log) ui();
-    var line = speaker + ' ' + text;
-    if (lastEl && lastSeg === speaker) {
-      lastEl.textContent = line;
-    } else {
-      lastEl = document.createElement('div');
-      lastEl.textContent = line;
-      els.log.appendChild(lastEl);
-      lastSeg = speaker;
-    }
-    els.msg.textContent = line;
-    els.log.scrollTop = els.log.scrollHeight;
-  }
-
-  /* ---------------- call timer + speaking indicator ----------------
-     The SDK tells us who is speaking (SpeakingChanged), so the caller can see
-     that the agent heard them. The timer is wall-clock from connect — it must
-     not depend on the agent speaking, so it ticks on its own. */
+  /* ---------------- call timer ---------------- */
   var startedAt = 0, timerId = null;
   function fmt(sec) {
     sec = Math.max(0, Math.floor(sec));
@@ -106,7 +187,8 @@
   }
   function tick() {
     if (!els.timer) return;
-    els.timer.textContent = fmt((Date.now() - startedAt) / 1000);
+    if (startedAt) els.timer.textContent = fmt((Date.now() - startedAt) / 1000);
+    refresh(); // lets "thinking" expire on its own
   }
   function startTimer() {
     startedAt = Date.now(); tick();
@@ -115,19 +197,54 @@
   }
   function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
 
-  function setSpeaking(who) {
-    if (!els.dot) return;
-    if (!who) {
-      els.dot.style.background = '#5b6b7f';
-      els.dot.style.boxShadow = 'none';
-      els.who.textContent = 'Idle';
-      return;
+  /* ---------------- live chat ----------------
+     Transcriptions arrive in partials (the same sentence re-reported as it
+     grows). While the same speaker keeps talking, update the last bubble in
+     place; a bubble that is no longer the last child (the other speaker has
+     since replied) is closed and a new one is opened. */
+  var lastBub = {};
+  function chat(who, text) {
+    if (!els.chat) return;
+    var box = els.chat;
+    var el = lastBub[who];
+    var fresh = !el || el.parentNode !== box || el.nextSibling !== null;
+    if (fresh) {
+      el = document.createElement('div');
+      el.className = 'v2au-bub ' + who;
+      var l = document.createElement('span');
+      l.className = 'v2au-bub-l';
+      l.textContent = who === 'agent' ? 'Assistant' : 'You';
+      el.appendChild(l);
+      el.appendChild(document.createElement('span'));
+      box.appendChild(el);
     }
-    els.dot.style.background = who === 'You' ? '#4ade80' : '#f0a000';
-    els.dot.style.boxShadow = '0 0 0 4px ' + (who === 'You' ? 'rgba(74,222,128,.18)' : 'rgba(240,160,0,.18)');
-    els.who.textContent = who === 'You' ? 'You are speaking…' : 'Assistant is speaking…';
+    lastBub[who] = el;
+    lastBub[who === 'agent' ? 'user' : 'agent'] = null;
+    el.lastChild.textContent = text;
+    box.scrollTop = box.scrollHeight;
   }
 
+  /* ---------------- speaking detection ---------------- */
+  function bindSpk(p, isLocal) {
+    try {
+      p.on(sdk.ParticipantEvent.IsSpeakingChanged, function (sp) {
+        if (isLocal) {
+          localTalking = !!sp;
+          if (sp) userSpoke = true;
+          else lastLocalStopAt = Date.now();
+        } else {
+          var any = false;
+          try {
+            room.remoteParticipants.forEach(function (rp) { if (rp.isSpeaking) any = true; });
+          } catch (e) {}
+          agentTalking = any;
+        }
+        refresh();
+      });
+    } catch (e) {}
+  }
+
+  /* ---------------- language ---------------- */
   function lang() {
     var l = (document.documentElement.lang || 'en').toLowerCase();
     return l.indexOf('ru') === 0 ? 'ru' : l.indexOf('fr') === 0 ? 'fr' : 'en';
@@ -149,17 +266,16 @@
 
   // ---- Turnstile gate -------------------------------------------------
   // /api/voice-livekit-token fails closed, so every join needs a fresh
-  // Turnstile token. Loaded lazily reference: only the contact page ships the
+  // Turnstile token. Loaded lazily: only the contact page ships the
   // Turnstile script tag, and this widget runs on every page.
   //
-  // Turnstile no longer accepts size:"invisible" — it throws
-  // "Invalid value for parameter size, expected compact, flexible, or normal".
-  // That throw happens inside Turnstile's own promise, so neither the success
-  // nor the error callback fires: the promise below never settles and the
-  // widget sits on "Connecting…" forever. The fix is a valid size plus
-  // appearance:"interaction-only" (the supported invisible-equivalent), and a
-  // timeout so a widget that cannot render on this host can never hang the
-  // caller.
+  // Turnstile no longer accepts size:"invisible" — it throws "Invalid value
+  // for parameter size, expected compact, flexible, or normal" inside its
+  // own promise, so neither callback fires and the promise never settles
+  // (the widget would sit on "Connecting…" forever). A valid size plus
+  // appearance:"interaction-only" is the supported invisible-equivalent,
+  // and the timeout guarantees a widget that cannot render on this host
+  // never strands the caller.
   var TS_SITEKEY = '0x4AAAAAAD7N29OX-I7FesJ5';
   function turnstileToken() {
     return new Promise(function (resolve, reject) {
@@ -192,10 +308,10 @@
   }
 
   async function getSession(l) {
-    // A Turnstile widget that cannot render on this hostname (its domain list
-    // does not include it) must not strand the caller: fall back to a mint with
-    // no token and let the server decide. The server only accepts a tokenless
-    // mint while TURNSTILE_OPTIONAL=true, so this cannot bypass a live gate.
+    // A Turnstile widget that cannot render on this hostname must not strand
+    // the caller: fall back to a mint with no token and let the server
+    // decide. The server only accepts a tokenless mint while
+    // TURNSTILE_OPTIONAL=true, so this cannot bypass a live gate.
     var cf = '';
     try { cf = await turnstileToken(); } catch (e) { cf = ''; }
     var r = await fetch(TOKEN_ENDPOINT + '?lang=' + encodeURIComponent(l) +
@@ -233,7 +349,7 @@
   }
 
   function softGo(url) {
-    say('Opening page…', false);
+    chat('agent', 'Opening page…');
     fetch(url, { headers: { 'X-V2AU-Soft': '1' } })
       .then(function (r) { if (!r.ok) throw new Error('http'); return r.text(); })
       .then(function (html) {
@@ -246,7 +362,7 @@
         }
         document.title = doc.title || document.title;
         window.scrollTo(0, 0);
-        say('Opened: ' + ((doc.title || url).split('|')[0].trim()), true);
+        chat('agent', 'Opened: ' + ((doc.title || url).split('|')[0].trim()));
         tell(url);
       })
       .catch(function () { location.href = url; /* honest fallback: full nav drops the call */ });
@@ -264,25 +380,24 @@
 
   window.addEventListener('popstate', function () { if (active) softGo(location.pathname); });
 
-  /* ---------------- data-channel client tool ---------------- */
+  /* ---------------- data-channel client tools + transcripts ---------------- */
   function onData(payload, participant, kind, topic) {
     var txt;
     try { txt = new TextDecoder().decode(payload); } catch (e) { return; }
     var msg;
     try { msg = JSON.parse(txt); } catch (e) { return; }
     if (!msg) return;
-    // the worker asks the page to open something
     if (msg.type === 'navigate_website' || msg.type === 'client_tool_call') {
       var p = (msg.path || (msg.parameters || {}).path || '/');
       var u;
       try { u = new URL(p, location.origin); } catch (e) { u = null; }
       if (!u || u.origin !== location.origin) return;
       softGo(u.pathname + (u.hash || ''));
-      history.pushState({ v2auSoft: 1 }, '', u.pathname + (u.hash || ''));
+      history.pushState({ v2auSoft: 1 }, '', u.pathname + u.hash);
     } else if (msg.type === 'agent_response' && msg.text) {
-      say('🗣 ' + String(msg.text).slice(0, 140), true);
+      chat('agent', String(msg.text).slice(0, 300));
     } else if (msg.type === 'user_transcript' && msg.text) {
-      say('🧑 ' + String(msg.text).slice(0, 140), true);
+      chat('user', String(msg.text).slice(0, 300));
     }
   }
 
@@ -290,9 +405,12 @@
   async function start() {
     if (active || connecting) return;
     connecting = true;
+    st = 'connecting';
     ui();
+    applySt('connecting');
+    lastBub = {};
+    lastBub.agent = null; lastBub.user = null;
     try {
-      say('Connecting…');
       var LK = await loadSdk();
       var s = await getSession(lang());
       CALL_LANG = s.lang || lang();
@@ -311,38 +429,21 @@
         room.on(LK.RoomEvent.TranscriptionReceived, function (segs, participant) {
           try {
             (segs || []).forEach(function (sg) {
-              if (sg && sg.text) transcript(participant && participant.isLocal ? '🧑' : '🗣', sg.text.slice(0, 140));
+              if (sg && sg.text) chat(participant && participant.isLocal ? 'user' : 'agent', sg.text.slice(0, 300));
             });
           } catch (e) {}
         });
       }
       room.on(LK.RoomEvent.Disconnected, function () { stop(); });
-      // Who is speaking right now. SpeakingChanged fires per participant, so
-      // the indicator reflects the audio that is actually flowing, not a guess.
-      if (LK.RoomEvent.SpeakingChanged) {
-        room.on(LK.RoomEvent.SpeakingChanged, function (p) {
-          try {
-            if (!p) return;
-            if (p.isLocal) setSpeaking(p.isSpeaking ? 'You' : '');
-            else {
-              // any remote speaker that is talking counts as the assistant
-              var remoteTalking = false;
-              room.remoteParticipants.forEach(function (rp) { if (rp.isSpeaking) remoteTalking = true; });
-              setSpeaking(remoteTalking ? 'Agent' : (p.isSpeaking ? 'Agent' : ''));
-            }
-          } catch (e) {}
-        });
-      }
-      room.on(LK.RoomEvent.ConnectionStateChanged, function (st) {
-        if (typeof st === 'string' && st.toLowerCase() === 'reconnecting') say('Reconnecting…');
+      room.on(LK.RoomEvent.ParticipantConnected, function (p) { bindSpk(p, false); });
+      room.on(LK.RoomEvent.ConnectionStateChanged, function (cs) {
+        if (typeof cs === 'string' && cs.toLowerCase() === 'reconnecting') refresh();
       });
-      // Real-path latency: the only honest way to measure the guest->region RTT.
-      // A plain TCP probe to the signalling host does NOT represent the media path
-      // (region routing is decided at join), so log what the SDK actually sees.
+      // Real-path latency diagnostic (logged, not shown): the only honest way
+      // to measure the guest->region RTT. A plain TCP probe to the signalling
+      // host does NOT represent the media path (region routing is at join).
       if (LK.RoomEvent.ConnectionQualityChanged) {
-        room.on(LK.RoomEvent.ConnectionQualityChanged, function (q, participant) {
-          if (participant && participant.isLocal) say('Connection: ' + q);
-        });
+        room.on(LK.RoomEvent.ConnectionQualityChanged, function () {});
       }
       var statTicks = 0;
       var statTimer = setInterval(async function () {
@@ -361,14 +462,18 @@
       }, 3000);
 
       await room.connect(s.url, s.token);
-      // WebRTC: the agent and the caller can both talk — no mic gating needed.
+      // WebRTC: the agent and the caller can both talk — no mic gating.
       await room.localParticipant.setMicrophoneEnabled(true);
+      bindSpk(room.localParticipant, true);
+      room.remoteParticipants.forEach(function (p) { bindSpk(p, false); });
       active = true; connecting = false;
       startTimer();
-      say('Connected — start speaking. Keep browsing; the call stays open.', false);
+      refresh();
+      chat('agent', 'You are connected. What would you like to know?');
     } catch (e) {
       connecting = false;
-      say(e && e.message === 'auth' ? 'The voice assistant is not available right now.' : 'Could not start the voice assistant.');
+      if (els.state) els.state.textContent = e && e.message === 'auth'
+        ? 'Not available right now' : 'Could not start';
       stop();
     }
   }
@@ -380,33 +485,41 @@
     room = null;
     try { if (audioEl) { audioEl.pause(); audioEl.srcObject = null; } } catch (e) {}
     stopTimer();
-    setSpeaking('');
+    agentTalking = false; localTalking = false;
     if (was) {
-      // Keep the panel open with a summary and a Close button — closing the
-      // panel outright loses the transcript the caller may want to read.
-      var dur = fmt((Date.now() - startedAt) / 1000);
+      var dur = fmt(startedAt ? (Date.now() - startedAt) / 1000 : 0);
       if (els.end) {
-        els.end.style.display = 'block';
-        els.endTxt.textContent = 'Call ended after ' + dur + '. A transcript is emailed to the team.';
+        if (els.endTxt) els.endTxt.textContent = 'Call ended after ' + dur + '. A transcript is being sent to the team.';
       }
-      say('Call ended. Thank you for calling Visa2AU.');
     }
+    st = 'ended';
+    applySt('ended');
   }
 
-  // Close the panel for good. The caller asked to be able to finish with it,
-  // so this removes the whole panel and restores the launcher button.
+  function toggleMute() {
+    if (!active || !room) return;
+    muted = !muted;
+    try {
+      room.localParticipant.setMicrophoneEnabled(!muted).then(refresh, refresh);
+    } catch (e) { refresh(); }
+  }
+
+  // Close the panel for good: end the call (if still live) and remove the
+  // panel, restoring the launcher so the widget can be reopened.
   function dismiss() {
     stop();
     try { if (els.panel && els.panel.parentNode) els.panel.parentNode.removeChild(els.panel); } catch (e) {}
-    els = {}; lastSeg = null; lastEl = null;
-    // put the launcher back so the widget can be reopened
+    els = {}; lastBub = {};
+    muted = false; userSpoke = false;
     try {
       if (!document.getElementById('voice-fab')) {
         var fab = document.createElement('button');
         fab.id = 'voice-fab';
         fab.setAttribute('aria-label', 'Talk to our voice assistant');
-        fab.style.cssText = 'position:fixed;bottom:20px;left:20px;z-index:60;width:52px;height:52px;border-radius:50%;cursor:pointer;border:2px solid #f0a000;background:#0f1a2e;color:#f0a000;font-size:20px';
-        fab.textContent = '🎙';
+        fab.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="#F0A000" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
+        fab.style.cssText = 'position:fixed;bottom:20px;left:20px;z-index:60;width:54px;height:54px;border-radius:50%;cursor:pointer;border:2px solid #F0A000;background:#1A2744;box-shadow:0 8px 24px rgba(6,12,28,.5);display:flex;align-items:center;justify-content:center;transition:transform .15s';
+        fab.addEventListener('mouseenter', function () { fab.style.transform = 'scale(1.07)'; });
+        fab.addEventListener('mouseleave', function () { fab.style.transform = 'none'; });
         fab.addEventListener('click', function () { window.__v2auVoiceStart(); });
         document.body.appendChild(fab);
       }
