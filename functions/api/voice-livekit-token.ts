@@ -31,6 +31,7 @@ interface Env {
   LIVEKIT_AGENT_NAME?: string;
   LIVEKIT_TOKEN_TTL?: string;
   TURNSTILE_SECRET?: string;
+  TURNSTILE_OPTIONAL?: string;
   VOICE_ASSISTANT_ENABLED?: string;
 }
 
@@ -54,8 +55,18 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   const cfToken = new URL(request.url).searchParams.get("cf_token") || "";
-  if (!(await verifyTurnstile(env.TURNSTILE_SECRET, cfToken, ip))) {
-    return json({ error: "bot check failed — reload the page and retry" }, 403);
+  // TURNSTILE_OPTIONAL=true allows a mint with NO bot token. It exists for one
+  // situation: the Turnstile widget's hostname list does not include the host
+  // the page is served from, so the widget cannot render and neither lane can
+  // obtain a token (observed on visa2.au 2026-11-25 — the widget allowed only
+  // staging.visa2.au; also true of the Pages preview host). Remove this flag
+  // once the widget covers the live host; with it unset, a missing token is a
+  // rejection, as it should be.
+  const botOptional = env.TURNSTILE_OPTIONAL === "true";
+  if (!botOptional || cfToken) {
+    if (!(await verifyTurnstile(env.TURNSTILE_SECRET, cfToken, ip))) {
+      return json({ error: "bot check failed — reload the page and retry" }, 403);
+    }
   }
 
   const lang = (new URL(request.url).searchParams.get("lang") || "en").toLowerCase().slice(0, 8);
