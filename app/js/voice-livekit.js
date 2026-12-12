@@ -59,6 +59,27 @@
     }
   }
 
+  /* ---------------- transcript ----------------
+     A transcription arrives in partials: the same sentence is reported again
+     and again as it grows. Appending each one shows the same line five times,
+     so the last line is updated in place while the speaker has not changed.
+     A new speaker starts a new line. */
+  var lastSeg = null, lastEl = null;
+  function transcript(speaker, text) {
+    if (!els.log) ui();
+    var line = speaker + ' ' + text;
+    if (lastEl && lastSeg === speaker) {
+      lastEl.textContent = line;
+    } else {
+      lastEl = document.createElement('div');
+      lastEl.textContent = line;
+      els.log.appendChild(lastEl);
+      lastSeg = speaker;
+    }
+    els.msg.textContent = line;
+    els.log.scrollTop = els.log.scrollHeight;
+  }
+
   function lang() {
     var l = (document.documentElement.lang || 'en').toLowerCase();
     return l.indexOf('ru') === 0 ? 'ru' : l.indexOf('fr') === 0 ? 'fr' : 'en';
@@ -242,7 +263,7 @@
         room.on(LK.RoomEvent.TranscriptionReceived, function (segs, participant) {
           try {
             (segs || []).forEach(function (sg) {
-              if (sg && sg.text) say((participant && participant.isLocal ? '🧑 ' : '🗣 ') + sg.text.slice(0, 140), true);
+              if (sg && sg.text) transcript(participant && participant.isLocal ? '🧑' : '🗣', sg.text.slice(0, 140));
             });
           } catch (e) {}
         });

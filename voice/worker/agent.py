@@ -407,11 +407,16 @@ async def v2au_secretary(ctx: JobContext) -> None:
 
     # A LiveKit worker stays silent until the caller speaks, which reads as a
     # dead line — so greet explicitly, with the same disclosure the other lanes make.
+    #
+    # The platform agent also has generate_welcome_message=True, so it speaks
+    # its own welcome. Two greetings read as a stutter, so the worker's reply is
+    # what greets and the platform's welcome is suppressed.
     await session.generate_reply(
         instructions=(
             "Greet the caller in one short sentence as the Visa2AU assistant, say plainly that "
             "you are an AI assistant and not a migration agent, and ask what brings them to "
-            "Visa2AU today. Do not list options yet and do not ask for personal details."
+            "Visa2AU today. Do not list options yet and do not ask for personal details. "
+            "Say this ONCE — do not repeat yourself or add a second greeting."
         )
     )
 
