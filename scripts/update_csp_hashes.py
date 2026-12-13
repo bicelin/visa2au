@@ -25,6 +25,11 @@ HEADERS = os.path.join(APP, "_headers")
 # at all. Removing them narrows the CSP attack surface. Do not re-add any of them
 # unless client-side analytics is deliberately reintroduced.
 # (Zaraz's GA4 component talks to Google via connect-src, which stays 'self' https:.)
+#
+# VERIFIED 2026-12-14: Zaraz injects `/cdn-cgi/zaraz/s.js` (same-origin, so this
+# whitelist does not block it) and the edge answers `/cdn-cgi/zaraz/t` with 204/400,
+# proving the endpoint is live. The beacon is NOT blocked by CSP. GA4 hit loss on this
+# site comes from the measurement path, not from this policy — do not "fix" it here.
 SCRIPT_ALLOW = [
     "'self'",
     "blob:",
