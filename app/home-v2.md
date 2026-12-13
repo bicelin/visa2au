@@ -33,9 +33,12 @@ All updates →
 
 ═══════════════ 2 · MANIFESTO ═══════════════
 
-Why we do this
+How we work
 
-## An Australian visa is never paperwork. It’s your first morning in the place you chose — the work you wanted, the people you love, the life you planned for. Our agents bring more than twenty years of Australian immigration experience to every case, one carefully built application at a time.
+## A decision needs a plan.
+A plan needs evidence.
+
+We start with your situation, not a template: what you qualify for, what it costs, what can go wrong, and what we would do about it. Twenty years of Australian immigration practice behind every application — and a written strategy before you pay for a lodgement.
 
 Explore visa options
 
@@ -55,9 +58,9 @@ midday
 
 12:30 — THE CITY HUMS
 
-### Your skills, on the skyline.
+### First day at work.
 
-When a business sponsors a great candidate, both sides win: the employer fills a genuine skill gap, the applicant gains a career and a real pathway to permanent residency — the start of a long-term professional relationship.
+The nomination was approved weeks ago. Today it is a lanyard, a desk and a team that needed exactly your skills — and a visa that no longer depends on staying quiet about your plans.
 
 Employer-sponsored pathways
 
@@ -75,24 +78,37 @@ Family & partner pathways
 
 Who we help
 
-## Every journey has its own
- unique strategy and vision.
+## Three ways in. 
+One method.
 
-Many starting points, one method: honest advice first, then an application built to be decided — not queried.
+Different starting points, same discipline: honest advice first, then an application built to be decided — not queried.
 
-Skilled professionals Points-tested and state-nominated routes to permanent residency — strategy before submission.  189 · 190 · 491
+For the applicant
+Work here permanently.
+Points, occupation lists and invitations decide everything. We assess where you truly stand, then build the strategy: skills assessment, EOI, nomination.
+189 · 190 · 491
 
-Employers Standard Business Sponsorship, nominations and DAMA concessions — handled end to end.  482 · 186 · 494 · DAMA
+For partners and parents
+Bring your family.
+Partner, parent and child pathways built for the long term — evidence that tells your story properly, so the decision rests on facts, not sentiment.
+820/801 · 309/100 · 300
 
-Partners & families Evidence-driven applications for the people you love — onshore, offshore, engaged or parents.  820/801 · 309/100 · 300
+For business
+Hire the person you need.
+Standard Business Sponsorship, nomination and the visa, handled end to end — with the compliance work done before it is asked for.
+482 · 186 · 494 · DAMA
 
-Students & graduates From enrolment and Genuine Student requirements to post-study work rights.  500 · 485
+Other pathways
 
-Regional Australia Extra points, designated area concessions and priority processing beyond the big cities.  491 · 494
+Students & graduates
 
-Visitors & working holidays Short stays done properly — tourism, business visits and work-and-travel years.  600 · 417 · 462
+Visitors
 
-urgent cases — red accent
+Regional Australia
+
+Citizenship
+
+All services →
 
 Urgent situation? s56 request, visa refusal or cancellation Deadlines are short and cannot be extended — some as little as 7 days. What to do, how fast you must respond, and how we step in.   Get urgent help
 
@@ -100,75 +116,47 @@ Urgent situation? s56 request, visa refusal or cancellation Deadlines are short 
 
 Most requested visas
 
-## Choose your chapter.
+## Start with the one that fits.
 
-The visas our clients request most — drag or scroll through. Australia’s program offers many more, and the right strategy often combines several; in a consultation we review every option for your circumstances.
+Four visas cover most of the work we do. The right strategy often combines several — in a consultation we review every option for your circumstances.
 
-01 Family  820/801 Partner Visas For partners of Australian citizens, PR holders or eligible NZ citizens   GOV FEE from AUD 11,710
+01Family
+820/801
+Partner visas
+For partners of Australian citizens, PR holders or eligible NZ citizens.
 
-02 Visitor  600 Visitor Visa Tourist and business visitor streams   GOV FEE from AUD 250
+Gov fee from AUD 11,710
 
-03 Student  500 Student Visa Study at Australian schools, colleges and universities   GOV FEE from AUD 2,500
+02Employer
+482
+Skills in Demand
+Employer-sponsored work visa — the TSS successor.
 
-04 Employer  482 Skills in Demand (SID) Employer-sponsored work visa — the TSS successor   GOV FEE itemised at engagement
+Gov fee itemised at engagement
 
-05 Skilled  189/190 Skilled Independent & State Nominated Points-tested permanent residency — no sponsor needed   GOV FEE 189: from AUD 6,135 · 190: from AUD 6,140
+03Skilled
+189/190
+Skilled Independent
+Points-tested permanent residency — no sponsor needed.
 
-06 Employer  494 Skilled Employer Sponsored Regional Regional sponsorship with a PR pathway — incl. DAMA concessions   GOV FEE from AUD 6,140
+Gov fee from AUD 6,135
 
-07 Employer  186 Employer Nomination Scheme Permanent residency through employer nomination   GOV FEE itemised at engagement
+04Student
+500
+Student visa
+Study at Australian schools, colleges and universities.
 
-08 Visitor  417/462 Work & Holiday Visas Work and travel Australia for young adults   GOV FEE itemised at engagement
+Gov fee from AUD 2,500
 
-09 Family  300 Prospective Marriage Visa Come to Australia to marry your fiancé(e)   GOV FEE from AUD 11,710
+All 30+ visa services →
 
-10 Family  103/143/870 Parent Visas Reunite with your parents — standard, contributory and sponsored streams   GOV FEE 103: from AUD 7,055 · 143: staged contributory charges · 870: from AUD 1,145
+See fees and fixed-fee quotes →
 
-end card
+═══════════════ 6 · WHY VISA2AU ═══════════════
 
-Not the complete list.
-Other visas and tailored strategies are reviewed in consultation.  View all visas
+═══════════════ 7 · NIGHT FINALE ═══════════════
 
-═══════════════ 6 · VOICE ASSISTANT SPOTLIGHT ═══════════════
-
-AI voice assistant
-
-## Still not sure?
-Just talk.
-
-Our voice assistant knows every pathway on this site. Speak to it in your language — it listens, asks the right questions and points you to the visa worth researching.
-
-- English, Русский & Français
-- Up to 6 minutes per conversation
-- Available around the clock
-
-Talk to the assistant
-
-General guidance only — the assistant is not a migration agent and cannot provide immigration advice. For advice on your circumstances, book a consultation with our registered agents.
-
-orb
-
-═══════════════ 7 · NUMBERS ═══════════════
-
-2,000+
-
-Cases handled
-
-99.8%
-
-Success rate
-
-20+
-
-Years’ combined experience
-
-EN·RU
-
-Languages spoken by our specialists
-
-═══════════════ 8 · WHY VISA2AU — DUSK ═══════════════
-
-Why Visa2.au
+Why Visa2AU
 
 ## Serious cases deserve serious craft.
 
@@ -196,16 +184,20 @@ pull quotes
 
 “As an employer, sponsorship seemed overwhelming. They handled the SBS, nomination and visa end to end. Our cabinetmaker arrived in Cairns in under four months.” Marcus T. — Skills in Demand 482
 
-═══════════════ 9 · NIGHT FINALE — SOUTHERN CROSS ═══════════════
+═══════════════ 8 · TEAM & FAQ ═══════════════
 
 Under the Southern Cross
 
-## Your first morning
-is waiting.
+## Make the decision.
+We’ll build the plan.
+
+A visa is a legal decision with a deadline. We tell you what you qualify for, what it costs and what can go wrong — then we build the application.
 
 Book a consultation
 
 Detailed visa assessment
+
+![A sealed envelope, house keys and a coffee on a sunlit kitchen table](https://visa2.au/imgs/hero-v2-c-letter-summer.jpg)
 
 team
 
@@ -220,18 +212,6 @@ Meet the team
 
 ![Sergey Vinnichenko — Visa2AU](https://visa2.au/imgs/team/sergey.jpg)  Sergey Vinnichenko Registered Migration Agent MARN 2418663 Employer-sponsored programs, DAMA arrangements and skilled migration.
 
-journal
-
-From the blog
-
-All articles
-
-Partner Visas Understanding the Partner Visa 820/801: A Complete Guide Navigating the partner visa process can be complex. This guide breaks down the two-stage process, requirements, and timeline for bringing your loved one to Australia. 15 Apr 2025
-
-Employer Sponsorship Employer Sponsorship Visas 482 & 186: What Employers Need to Know Australian employer sponsorship allows businesses to fill skilled positions with overseas talent. Learn about the TSS visa (482) and Employer Nomination Scheme (186). 28 Mar 2025
-
-Visitor Visas 5 Tips for a Successful Visitor Visa 600 Application Applying for an Australian visitor visa? Follow these essential tips to improve your chances of approval and avoid common pitfalls. 10 Mar 2025
-
 faq
 
 Quick answers
@@ -240,9 +220,9 @@ How much does it cost to use a migration agent? +  Consultations are 330 AUD per
 
 How long does an Australian visa take? +  Processing varies widely: a Visitor visa can take days to weeks, partner visas commonly run 12–24 months, and skilled visas depend on invitation rounds. Each visa guide on this site shows current indicative processing times from the Department of Home Affairs.
 
-Can you guarantee my visa will be granted? +  No — and you should be wary of anyone who does. Only the Department of Home Affairs decides applications. What we guarantee is a legally sound, complete and honest application: our 99.8% success rate across 2,000+ cases reflects rigorous screening before we lodge.
+Can you guarantee my visa will be granted? +  No — and you should be wary of anyone who does. Only the Department of Home Affairs decides applications. What we guarantee is a legally sound, complete and honest application: we screen every case before lodgement, and we tell you when an application is not ready.
 
-Do I need to be in Australia to apply? +  Not necessarily. Many visas — including skilled, partner (offshore 309/100) and visitor visas — are lodged from overseas. We work with clients in 40+ countries via video consultation, in English, Russian, French and 24 other languages.
+Do I need to be in Australia to apply? +  Not necessarily. Many visas — including skilled, partner (offshore 309/100) and visitor visas — are lodged from overseas. We work with clients in 40+ countries via video consultation, in English, Russian and Filipino.
 
 Next steps
 
